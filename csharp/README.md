@@ -10,11 +10,19 @@
 
 ## 接入
 
-从开发者中心下载源码包并解压，或使用 SDK 仓库的 `csharp/` 目录。在应用目录添加项目引用，将示例中的项目名和路径换成实际值。
+从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载 `Hola.Sdk.1.2.0.nupkg`，保存到应用项目旁的 `packages/` 目录。在应用项目目录中运行以下命令，项目名请换成实际值。
 
 ```sh
-dotnet add MyApp.csproj reference ../Hola.Sdk/Hola.Sdk.csproj
+dotnet add MyApp.csproj package Hola.Sdk --version 1.2.0 --source ../packages
 ```
+
+也可改用[稳定版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，解压后将 `hola-sdk-release/` 与应用项目目录并列，添加项目引用。
+
+```sh
+dotnet add MyApp.csproj reference ../hola-sdk-release/csharp/Hola.Sdk/Hola.Sdk.csproj
+```
+
+使用 GitHub 主分支源码包时将目录名换为 `hola-sdk-main/`。使用站点提供的单语言包时，项目位于解压目录下的 `Hola.Sdk/Hola.Sdk.csproj`。
 
 在开发者中心创建个人 API 令牌，仅授予所用模块的权限。例如，查询余额需要 `fruit`，创建和查询收款订单需要 `collections`。将站点根地址和令牌原文通过环境变量或密钥服务提供给应用。避免将令牌放入分发给用户的客户端、源码或日志。
 
@@ -43,7 +51,7 @@ catch (HolaApiException ex)
 
 ## 按资源查找方法
 
-从 `client.` 选择资源，再选择操作。方法按需接受命名参数、强类型请求和可选的 `CancellationToken`。每次调用只发送一个请求。`Wallet.GetBalanceAsync()` 省略近期流水并直接返回 `long`，需要完整钱包时调用 `Wallet.GetAsync()`。
+从 `client.` 选择资源，再选择操作。异步方法按需接受命名参数、强类型请求和可选的 `CancellationToken`。原有单接口方法默认只发送一个请求。`Wallet.GetBalanceAsync()` 省略近期流水并直接返回 `long`，需要完整钱包时调用 `Wallet.GetAsync()`。
 
 `await client.Conversations.GetUnreadCountAsync()` 直接返回未读总数，含授权范围内未开启免打扰的通知，与收件箱一致。需要完整响应时调用 `client.Conversations.GetUnreadAsync()`。
 
@@ -76,6 +84,31 @@ static Task<MessageItem[]> ReadAsync(
 
 发消息的 `operationId` 为非全零的 32 位小写十六进制，同一发送者跨会话、跨 HTTP 和 WebSocket 去重。响应丢失时先核对原操作，只能以相同编号和完全相同的参数重试。批量读取一次接受 1 到 40 个 ID，SDK 会自动拼接查询参数，每个 ID 均须非空且不含逗号或空白。
 
+### 发送图片、文件和投票
+
+以下方法均属于 `client.Messages`。每个示例中的 `operationId` 表示各自独立、已保存的操作编号。发到群聊时，可传入 `expectedJoinedSequence`，重试时保持原值。
+
+| 操作 | 调用示例 |
+| --- | --- |
+| 上传并发送图片 | `await client.Messages.SendImageAsync(chatId, "photo.jpg", operationId, caption: "收获")` |
+| 上传并发送文件 | `await client.Messages.SendFileAsync(chatId, "report.pdf", operationId)` |
+| 发送已上传的图文段落 | `await client.Messages.SendRichImageAsync(chatId, [firstImage, "附图", secondImage], operationId)`，图片为 `ChatMediaItem` 上传回执 |
+| 发送收藏表情 | `await client.Messages.SendStickerAsync(chatId, mediaId, operationId)` |
+| 发起群投票 | `await client.Messages.SendPollAsync(chatId, "种什么？", ["南瓜", "土豆"], operationId, hours: 24)` |
+| 转发已有文件 | `await client.Messages.ForwardFileAsync(chatId, sourceMessageId, operationId, mediaId)` |
+| 转发图文 | `await client.Messages.ForwardImageAsync(chatId, sourceMessageId, operationId)` |
+
+路径发送包含上传和发送两次写入。省略 `uploadOperationId` 时，上传和发送分别在各自的去重范围内使用同一个编号。可通过 `onUploaded` 回调保存上传回执。若已取得回执，重试发送时可用 `SendUploadedFileAsync(chatId, mediaId, uploadOperationId, operationId)` 或 `SendUploadedImageAsync(chatId, mediaId, operationId, caption)`，保留原数据和引用。转发复用原媒体，不消耗上传额度。
+
+### 流式传输与账单翻页
+
+- `await client.Media.UploadImageFromAsync(uploadOperationId, source, "image/png", progress, ct)` 流式上传原始图片，最多 2 MiB。路径发送图片和文件也可传入 `progress` 跟踪上传进度。
+- `await client.Media.DownloadImageToAsync(mediaId, "full", destination, messageId, progress, ct)` 下载站内 WebP 图片，缩略图用 `"thumb"`。普通聊天图片需提供来源消息编号。
+- `await client.Media.UploadFileFromAsync(uploadOperationId, "report.pdf", source, progress, ct)` 从输入流当前位置读至末尾。需要重试时，将流复位到原位置，并保持原编号、名称和字节。
+- `await client.Media.DownloadFileToAsync(mediaId, messageId, destination, progress, ct)` 写入目标流当前位置，返回写入字节数，适用于站内下载。两种流都由调用方管理，`progress` 可传 `IProgress<long>` 以获取累计字节数。取消或失败时需丢弃不完整内容。仅在请求成功后使用结果。
+- 对象存储直连模式请先调用 `GetFileAccessAsync`，对返回的外部 HTTPS 签名地址使用独立、无本站凭据的下载请求，不记录或转发该地址。
+- `await foreach (var item in client.Wallet.IterateStatementAsync(start, end, direction: "income"))` 可按需读取账单明细。日期为北京时间的 `DateOnly`，含首尾两天。SDK 自动保持首个快照，遇到快照异常或重复游标时抛出 `InvalidDataException`。若需整个时段的合计，使用 `GetStatementAsync` 的首个响应。
+
 ## 收款与重试
 
 先在应用中保存订单号、金额和用途。以下方法接受已保存的订单号，返回创建回执，支付结果通过查询订单状态核对。
@@ -96,9 +129,11 @@ static async Task<CollectionOrderView> CreateOrderAsync(
 ```
 
 - `orderNo` 为 1～64 位大小写敏感的 ASCII 字母、数字、下划线或短横线，每个收款账号独立去重。同号重试须保持金额和去除首尾空白后的用途一致。其他要求 `operationId` 的接口可用 `Guid.NewGuid().ToString("N")` 生成一次，保存后按接口规则复用。
+- 当 `order.Status == "pending"` 时，将 `client.Collections.GetPaymentUrl(order)` 返回的链接编码为二维码。开单超时先用原单号查单。调用 `await client.Collections.WaitForPaymentAsync(orderNo, expectedAmount: 10, cancellationToken: ct)` 可等待状态变化，金额取自业务系统。默认每次等待 2 秒后继续查询，`pollInterval` 最短为 1 秒。总等待时间 `timeout` 默认 60 秒，超过时抛出 `TimeoutException`，订单仍可能有效。单号、金额不符或状态未知会抛出 `InvalidDataException`。返回 `expired` 或 `disabled` 时停止等待，只有 `paid` 才可按订单去重交付。
 - HTTP 成功仍需检查业务回执。`HolaApiException` 提供 `StatusCode`、`Code`、`Message`、`RequestId`、`ErrorField` 和可空的 `RetryAfter`。`RequestId` 只标识一次 HTTP 请求。成功响应无法解析时，`Code` 为 `invalid_response`。
+- `Category` 区分 `authentication`（核对令牌）、`permission`（核对权限与资格）、`rate_limit`（按建议间隔等待）、`server`（记录请求编号）、`invalid_response`（核对站点及契约）和 `request`（核对参数或状态）。
 - HTTP 503 维护响应只有在 `Code` 为 `deployment_draining` 或 `deployment_maintenance` 且 `Submitted` 为 `false` 时，才能确认本次请求未提交。此前同号请求仍须单独核对。
-- 传输失败可能抛出 `HttpRequestException`，取消或超时可能抛出 `OperationCanceledException`。SDK 不自动重试。写请求结果未知时保留原请求，先按接口说明查询，再决定是否可原样重试。`RetryAfter` 仅表示服务端建议的等待时间。
+- 传输失败可能抛出 `HttpRequestException`，取消或超时可能抛出 `OperationCanceledException`。默认不自动重试。可用 `new HolaClient(baseUrl, token) { MaxReadRetries = 2 }` 启用 GET 临时网络故障及 429、502、503、504 重试，最多额外 3 次。遵循 `Retry-After`，等待超过 30 秒则直接返回错误。流式下载和所有写请求均不自动重试。写请求结果未知时保留原请求，先按接口说明查询，再决定是否可原样重试。
 
 ## 方法与类型
 

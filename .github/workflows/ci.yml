@@ -1,0 +1,27 @@
+name: SDK compatibility
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '8.0.x'
+      - run: python -m pip install 'setuptools>=70.1'
+      - name: Compare public APIs and exercise installed packages
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        run: python -B .github/verify.py "$BASE_COMMIT"

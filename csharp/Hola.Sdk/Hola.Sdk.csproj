@@ -6,7 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Description>Hola HTTP API client for personal access tokens.</Description>
     <Authors>Hola</Authors>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
     <!-- Keep callers compiled against the first 1.x release loadable. -->
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <PackageReadmeFile>README.md</PackageReadmeFile>

@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from functools import cached_property
-from typing import Literal, cast
+from typing import BinaryIO, Literal, cast
 
 from . import models
+from ._cards import _Cards
 from ._helpers import _integer, _message_ids, _Unset
+from ._streams import _Transfer
 from ._transport import _Transport, _segment
+from ._workflows import _payment_url, _statement_pages, _wait_for_payment
 
 API_VERSION = "2026-12-20"
 
 
 class _Resource:
     def __init__(self, client: _Transport):
-        self._client = client
+        self._client = cast(HolaClient, client)
 
 
 class Badges(_Resource):
@@ -153,6 +156,15 @@ class Collections(_Resource):
         return cast(models.CollectionOrderView, self._client._request(
             "GET", f"/api/fruit/collections/orders/{_segment(order_no)}",
         ))
+
+    def get_payment_url(self, order: models.CollectionResultOrder | models.CollectionOrderView) -> str:
+        """从待支付订单生成本站付款链接，不发起请求。"""
+        return _payment_url(self._client._root, order)
+
+    def wait_for_payment(self, order_no: str, *, expected_amount: int, timeout: float = 60,
+                         poll_interval: float = 2) -> models.CollectionOrderView:
+        """按原单号和金额核对，返回 paid、expired 或 disabled。超时抛出 TimeoutError。"""
+        return _wait_for_payment(self.get_order, order_no, expected_amount, timeout, poll_interval)
 
 
 class Conversations(_Resource):
@@ -666,6 +678,23 @@ class Media(_Resource):
             accept="application/octet-stream",
         ))
 
+    def download_file_to(
+        self,
+        media_id: str,
+        *,
+        message_id: str,
+        stream: BinaryIO,
+        progress: Callable[[int], None] | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> int:
+        """下载站内文件。GET /api/messaging/media/files/{mediaId}/content（chat）。"""
+        return cast(int, self._client._request(
+            "GET", f"/api/messaging/media/files/{_segment(media_id)}/content",
+            query={"messageId": message_id},
+            accept="application/octet-stream",
+            transfer=_Transfer(stream, progress, cancelled),
+        ))
+
     def upload_file(self, operation_id: str, *, name: str, data: bytes) -> models.ChatFileItem:
         """上传聊天文件。PUT /api/messaging/media/files/{operationId}（chat）。"""
         return cast(models.ChatFileItem, self._client._request(
@@ -673,6 +702,23 @@ class Media(_Resource):
             query={"name": name},
             body=data,
             content_type="application/octet-stream",
+        ))
+
+    def upload_file_stream(
+        self,
+        operation_id: str,
+        *,
+        name: str,
+        stream: BinaryIO,
+        progress: Callable[[int], None] | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> models.ChatFileItem:
+        """上传聊天文件。PUT /api/messaging/media/files/{operationId}（chat）。"""
+        return cast(models.ChatFileItem, self._client._request(
+            "PUT", f"/api/messaging/media/files/{_segment(operation_id)}",
+            query={"name": name},
+            content_type="application/octet-stream",
+            transfer=_Transfer(stream, progress, cancelled),
         ))
 
     def get_quota(self) -> models.ChatMediaQuota:
@@ -725,6 +771,24 @@ class Media(_Resource):
             content_type=content_type,
         ))
 
+    def upload_image_stream(
+        self,
+        operation_id: str,
+        *,
+        content_type: Literal['image/png', 'image/webp', 'image/jpeg', 'image/gif'],
+        stream: BinaryIO,
+        progress: Callable[[int], None] | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> models.ChatMediaItem:
+        """上传聊天图片。PUT /api/messaging/media/uploads/{operationId}（chat）。"""
+        if content_type not in ('image/png', 'image/webp', 'image/jpeg', 'image/gif'):
+            raise ValueError("不支持的上传格式")
+        return cast(models.ChatMediaItem, self._client._request(
+            "PUT", f"/api/messaging/media/uploads/{_segment(operation_id)}",
+            content_type=content_type,
+            transfer=_Transfer(stream, progress, cancelled, image_upload=True),
+        ))
+
     def get_image_access(
         self,
         media_id: str,
@@ -747,8 +811,26 @@ class Media(_Resource):
             accept="image/webp",
         ))
 
+    def download_image_to(
+        self,
+        media_id: str,
+        *,
+        variant: str,
+        message_id: str | None = None,
+        stream: BinaryIO,
+        progress: Callable[[int], None] | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> int:
+        """读取站内聊天图片。GET /api/messaging/media/{mediaId}/content（chat）。"""
+        return cast(int, self._client._request(
+            "GET", f"/api/messaging/media/{_segment(media_id)}/content",
+            query={"variant": variant, "messageId": message_id},
+            accept="image/webp",
+            transfer=_Transfer(stream, progress, cancelled),
+        ))
 
-class Messages(_Resource):
+
+class Messages(_Resource, _Cards):
 
     def send_card(
         self,
@@ -1144,6 +1226,12 @@ class Wallet(_Resource):
             "GET", "/api/fruit/statement",
             query={"start": start, "end": end, "direction": direction, "after": after, "snapshot": snapshot},
         ))
+
+    def iter_statement(self, *, start: str, end: str,
+                       direction: str | None = None) -> Iterator[models.FruitStatementItem]:
+        """按需读取账单，保持第一页的快照和原有查询条件。"""
+        for items in _statement_pages(self.get_statement, start, end, direction):
+            yield from items
 
     def get(self, *, include_transactions: bool | None = None) -> models.FruitWallet:
         """读取自己的果实账户首页。GET /api/fruit/wallet（fruit）。"""

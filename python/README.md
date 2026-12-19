@@ -10,7 +10,13 @@
 
 ## 安装与首次调用
 
-从开发者中心下载源码包并解压，或进入 SDK 仓库的 `python/` 目录。在包含 `pyproject.toml` 的目录执行以下命令。
+从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 1.2.0 时执行
+
+```sh
+python -m pip install ./hola_sdk-1.2.0-py3-none-any.whl
+```
+
+也可解压[最新正式版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，进入 `hola-sdk-release/python/`。使用主分支源码时进入 `hola-sdk-main/python/`。使用独立 Python 包时进入解压目录。在包含 `pyproject.toml` 的目录执行以下命令。
 
 ```sh
 python -m pip install .
@@ -37,11 +43,41 @@ except HolaTransportError:
 
 - `base_url` 必填，使用自己的 HTTPS 站点地址，可带端口和部署子路径，末尾无需添加 `/api`。仅本机回环地址允许用 HTTP 调试。客户端直连该站点，不跟随重定向。
 - `token` 必填，省略 `Bearer ` 前缀。SDK 仅在请求头中携带令牌。
-- `timeout` 默认为 60 秒，限制每次阻塞网络操作的等待时间。可为耗时的签到操作设置更长时间，传入 `None` 可取消超时。请求为同步调用，中断等待后仍需核对写入结果。
+- `timeout` 默认为 60 秒，限制每次阻塞网络操作的等待时间。可为耗时的签到操作设置更长时间，传入 `None` 可取消超时。中断等待后仍需核对写入结果。
+- 连续调用时可使用 `with HolaClient(...) as client:` 复用连接。退出时关闭空闲连接。未使用上下文管理器时仍会逐次关闭连接。
+
+## 异步调用
+
+`AsyncHolaClient` 使用同样的参数和返回结构，在工作线程中执行网络请求。以下代码使用具有果果账户读取权限的个人令牌，查询余额和本月账单。
+
+```python
+import asyncio
+import os
+from datetime import datetime, timedelta, timezone
+from hola_sdk import AsyncHolaClient
+
+async def main():
+    today = datetime.now(timezone(timedelta(hours=8))).date()
+    async with AsyncHolaClient(
+        base_url=os.environ["HOLA_BASE_URL"],
+        token=os.environ["HOLA_API_TOKEN"],
+    ) as client:
+        print(await client.wallet.get_balance())
+        async for row in client.wallet.iter_statement(
+            start=today.replace(day=1).isoformat(), end=today.isoformat(),
+        ):
+            print(row["id"], row["amount"])
+
+asyncio.run(main())
+```
+
+同步客户端用 `for row in client.wallet.iter_statement(start=..., end=...)`。日期按北京时间计算，含首尾两天。两种客户端都按需读取下一页，保留首页快照，遇到快照变化、重复游标或缺页标志异常时抛出 `HolaTransportError`。需要时段合计可直接用 `get_statement` 读取第一页。
+
+异步调用中，网络方法使用 `await`，生成付款链接的本地方法 `get_payment_url` 直接调用。取消任务会停止等待和后续轮询，已发出的请求仍可能生效。工作线程需要等当前阻塞操作返回才会停止，建议保留网络超时。进度与上传回调在工作线程中执行，向事件循环传递结果可用 `loop.call_soon_threadsafe`。
 
 ## 选择资源和操作
 
-输入 `client.` 选择业务，再输入方法名。用 `help(client.messages)` 查看消息操作和参数，用 `help(client.messages.send)` 查看对应请求与权限。每个方法只发起一次请求。
+输入 `client.` 选择业务，再输入方法名。用 `help(client.messages)` 查看消息操作和参数，用 `help(client.messages.send)` 查看对应请求与权限。自动分页、等待支付和从路径发送附件会发出多次请求。
 
 | 想做的事 | 调用 |
 | --- | --- |
@@ -76,6 +112,8 @@ result = client.collections.create_order(
 )
 if not result["succeeded"]:
     print(result["message"])
+elif (order := result.get("order")) and order["status"] == "pending":
+    payment_url = client.collections.get_payment_url(order)
 ```
 
 开单成功仅代表已生成收款码。按原订单号查询时只需开发者收款只读权限。开单超时也先查单，不要更换订单号重新开单。
@@ -85,7 +123,9 @@ order = client.collections.get_order(os.environ["HOLA_ORDER_NO"])
 print(order["status"], order["amount"])
 ```
 
-核对订单号、金额和付款状态后再交付，交付时按订单去重。`orderNo` 在同一收款账号内去重，使用 1 至 64 位 ASCII 字母、数字、短横线或下划线，区分大小写。
+可把 `payment_url` 编码为二维码交给付款人。需要等待付款时，用保存的订单号和原金额调用 `client.collections.wait_for_payment(order_no, expected_amount=100)`。每次查询都核对单号和金额。默认 `poll_interval=2` 秒，最短 1 秒，`timeout=60` 秒为等待预算。超时抛出 `TimeoutError`，订单仍可能有效。单号或金额不符、状态未知时抛出 `HolaTransportError`。
+
+返回 `expired` 或 `disabled` 时停止等待，仅当 `status` 为 `paid` 时才可按订单去重交付。`orderNo` 在同一收款账号内去重，使用 1 至 64 位 ASCII 字母、数字、短横线或下划线，区分大小写。
 
 ## 发送和批量读取消息
 
@@ -105,9 +145,28 @@ messages = client.messages.get_many(
 
 群聊中可以把确认发送时的 `joinedSequence` 作为 `expected_joined_sequence` 传入。批量读取接受 1 至 40 个消息 ID。上传文件、图片用 `client.media.upload_file`、`client.media.upload_image`，`data` 传原始 `bytes`。图片需指定 `content_type`，支持 `image/png`、`image/jpeg`、`image/webp`、`image/gif`。访问对象存储签名地址时使用独立请求，切勿附带个人令牌。
 
+### 图片、文件与卡片
+
+下列示例沿用前文的 `conversation_id`。每次发送前单独保存一个新的 `operation_id` 和原始内容。群聊可传入确认时的 `expected_joined_sequence`。
+
+| 操作 | 调用 |
+| --- | --- |
+| 发送本地图片 | `client.messages.send_image(conversation_id, file="photo.jpg", caption="今天的收获", operation_id=operation_id)` |
+| 发送本地文件 | `client.messages.send_file(conversation_id, file="report.pdf", operation_id=operation_id)` |
+| 发送收藏表情 | `client.messages.send_sticker(conversation_id, media_id=media_id, operation_id=operation_id)` |
+| 群投票 | `client.messages.send_poll(conversation_id, question="明天种什么？", options=["玉米", "白菜"], hours=24, operation_id=operation_id)` |
+| 图文混排 | `client.messages.send_rich_image(conversation_id, parts=[image_receipt, "今天的收获"], operation_id=operation_id)`，其中 `image_receipt` 是图片上传回执 |
+| 转发整条图文 | `client.messages.forward_image(conversation_id, source_message_id=source_id, operation_id=operation_id)` |
+| 转发文件 | `client.messages.forward_file(conversation_id, source_message_id=source_id, media_id=media_id, operation_id=operation_id)` |
+
+路径发送会先上传再发送卡片。上传与发送在各自范围去重，省略 `upload_operation_id` 时上传沿用发送编号。用 `on_uploaded` 回调保存上传回执。已上传但发送失败时，可用 `send_uploaded_image` 或 `send_uploaded_file` 保留原 `media_id`、发送编号及其他参数重试，文件还需传入原 `upload_operation_id`。转发已有消息复用原媒体，不消耗上传额度。
+
+流式上传可用 `client.media.upload_file_stream(upload_operation_id, name="report.pdf", stream=source)` 或 `upload_image_stream`。站内下载可用 `client.media.download_file_to(media_id, message_id=message_id, stream=destination)` 或 `download_image_to`。传入二进制流，SDK 从当前位置读写，调用方负责关闭。可传 `progress` 回调接收累计字节数，或 `cancelled` 回调返回真以停止传输，抛出 `HolaCancelledError`。进度完成后仍需核对回执。失败时丢弃未完成的下载，重试上传须将流复位并沿用原编号、名称和字节。外部签名地址须单独下载，勿附加本站凭据或记录地址。
+
 ## 出错和重试
 
 - HTTP 非成功响应抛出 `HolaApiError`。按 `status_code`、`code` 和 `error_field` 判断，`message` 用于展示，排查时记录 `request_id`。限流时参考 `retry_after`，该值保留 `Retry-After` 响应头原文，缺失时为 `None`。
 - HTTP 503 且错误码为 `deployment_draining` 或 `deployment_maintenance` 时，`exc.submitted is False` 表示**本次尝试**未被受理。此前的请求仍可能已经生效。`submitted` 缺失或类型不符合布尔值时为 `None`，此时受理情况未知。
 - 网络中断、超时、响应格式异常或响应超过 32 MiB 时抛出 `HolaTransportError`。已收到追踪编号时可读取 `request_id`。两类异常都继承自 `HolaError`。无效站点地址和令牌格式会在发出请求前触发 `ValueError`。
-- SDK 不会自动重发请求。写操作遇到超时、中断或结果未知时，先用原编号核对业务状态。确认接口允许重试后，沿用原编号和原参数。请参阅站内 `/docs/api/reference` 的接口说明。
+- 异常的 `category` 区分 `authentication`、`permission`、`rate_limit`、`server`、`request`、`network`、`invalid_response` 和 `cancelled`。具体原因请结合错误码和请求编号核对。
+- 默认不重试。可在构造客户端时设置 `max_read_retries=2`，普通 GET 遇到短暂断连、超时或 HTTP 429、502、503、504 时按配置额外尝试，最多 3 次。遵循 `Retry-After`，等待超过 30 秒则直接抛出原异常。流式传输和写操作始终不自动重试。写入结果未知时，先用原编号核对业务状态。确认接口允许重试后，沿用原编号和原参数。请参阅站内 `/docs/api/reference` 的接口说明。
