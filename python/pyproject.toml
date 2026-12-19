@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hola-sdk"
+version = "1.1.0"
+description = "Hola personal token API client"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+packages = ["hola_sdk"]
+
+[tool.setuptools.package-data]
+hola_sdk = ["py.typed"]

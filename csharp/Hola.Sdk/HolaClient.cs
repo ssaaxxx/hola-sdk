@@ -1,0 +1,227 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+
+namespace Hola.Sdk;
+
+public sealed partial class WalletClient
+{
+    /// <summary>仅查询果果余额，不加载近期流水。需要果果账户读取权限。</summary>
+    public async Task<long> GetBalanceAsync(CancellationToken cancellationToken = default) =>
+        (await GetAsync(includeTransactions: false, cancellationToken: cancellationToken).ConfigureAwait(false)).Balance;
+}
+
+public sealed partial class ConversationsClient
+{
+    /// <summary>查询未读总数，含授权范围内未开启免打扰的通知，与收件箱一致。</summary>
+    public async Task<long> GetUnreadCountAsync(CancellationToken cancellationToken = default) =>
+        (await GetUnreadAsync(cancellationToken).ConfigureAwait(false)).Unread;
+}
+
+public sealed partial class MessagesClient
+{
+    private static string JoinMessageIds(IEnumerable<string> messageIds)
+    {
+        ArgumentNullException.ThrowIfNull(messageIds);
+        var ids = messageIds.Take(41).ToArray();
+        if (ids.Length is < 1 or > 40 ||
+            ids.Any(id => string.IsNullOrEmpty(id) || id.Contains(',') || id.Any(char.IsWhiteSpace)))
+            throw new ArgumentException("请提供 1 至 40 个非空消息 ID，每项均不可包含逗号或空白。", nameof(messageIds));
+        return string.Join(',', ids);
+    }
+}
+
+// The generated models require Action. Reject out-of-range casts and check
+// the version the caller reviewed before submitting an operation.
+public sealed partial class FarmClient
+{
+    private static FarmCommand Validate(FarmCommand request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!Enum.IsDefined(request.Action))
+            throw new ArgumentException("请明确指定农场操作 Action。", nameof(request));
+        if (request.Version is null)
+            throw new ArgumentException("请提供确认过的农场规则版本 Version。", nameof(request));
+        return request;
+    }
+}
+
+public sealed partial class FishingClient
+{
+    private static FishingCommand Validate(FishingCommand request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!Enum.IsDefined(request.Action))
+            throw new ArgumentException("请明确指定渔场操作 Action。", nameof(request));
+        if (request.Action is FishingAction.Begin or FishingAction.UpgradeRod && request.Version is null)
+            throw new ArgumentException("开始垂钓或升级鱼竿时，请提供确认过的渔场规则版本 Version。", nameof(request));
+        return request;
+    }
+}
+
+/// <summary>适用于一个站点和一枚个人 API 令牌。可跨请求并发复用。</summary>
+public sealed partial class HolaClient : IDisposable
+{
+    private readonly HttpClient http;
+    private readonly string token;
+
+    /// <summary>创建个人令牌客户端，保留站点地址中的反向代理路径前缀。</summary>
+    /// <param name="baseUrl">必须显式指定 HTTPS 站点根地址。本机回环地址允许 HTTP。</param>
+    /// <param name="token">个人 API 令牌原文，省略 Bearer 前缀。</param>
+    /// <param name="timeout">单次请求超时，默认 100 秒。长时间签到可使用更长时限或 Timeout.InfiniteTimeSpan。</param>
+    public HolaClient(string baseUrl, string token, TimeSpan? timeout = null)
+    {
+        var root = SiteRoot(baseUrl);
+        if (string.IsNullOrEmpty(token) || token.Any(c => !char.IsAsciiLetterOrDigit(c) && !"-._~+/=".Contains(c)))
+            throw new ArgumentException("请传入个人 API 令牌原文。", nameof(token));
+        this.token = token;
+        http = new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            AutomaticDecompression = DecompressionMethods.All
+        })
+        {
+            BaseAddress = root,
+            Timeout = timeout ?? TimeSpan.FromSeconds(100),
+            MaxResponseContentBufferSize = 32 * 1024 * 1024
+        };
+    }
+
+    /// <inheritdoc/>
+    public void Dispose() => http.Dispose();
+
+    private static Uri SiteRoot(string baseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(baseUrl) || baseUrl.Any(c => char.IsControl(c) || char.IsWhiteSpace(c))
+            || baseUrl.IndexOfAny(['?', '#', '\\']) >= 0 || !Uri.TryCreate(baseUrl, UriKind.Absolute, out var url)
+            || !baseUrl.StartsWith(url.Scheme + "://", StringComparison.OrdinalIgnoreCase)
+            || url.Host.Length == 0 || url.UserInfo.Length != 0 || baseUrl[url.Scheme.Length + 3] == '@'
+            || !(url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp && IsLocal(url)))
+            throw new ArgumentException("请显式提供 HTTPS 站点根地址，移除账号、查询参数和片段。", nameof(baseUrl));
+        return new Uri(url.AbsoluteUri.TrimEnd('/') + "/");
+
+        static bool IsLocal(Uri url) =>
+            url.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || IPAddress.TryParse(url.IdnHost, out var address) && IPAddress.IsLoopback(address);
+    }
+
+    internal static string Segment(Guid value) => value.ToString("D");
+
+    internal static string Segment(string value)
+    {
+        if (string.IsNullOrEmpty(value) || value is "." or ".." || value.Any(char.IsControl))
+            throw new ArgumentException("路径参数无效。", nameof(value));
+        return Uri.EscapeDataString(value);
+    }
+
+    internal static string Query(params (string Key, object? Value)[] parameters)
+    {
+        var pairs = new List<string>();
+        foreach (var (key, value) in parameters)
+        {
+            if (value is null) continue;
+            var formatted = value switch
+            {
+                DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                TimeOnly time => time.ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture),
+                bool flag => flag ? "true" : "false",
+                _ => Convert.ToString(value, CultureInfo.InvariantCulture)!
+            };
+            pairs.Add(key + "=" + Uri.EscapeDataString(formatted));
+        }
+        return pairs.Count == 0 ? "" : "?" + string.Join('&', pairs);
+    }
+
+    private static JsonTypeInfo<T> Metadata<T>() =>
+        (JsonTypeInfo<T>)(HolaJson.Default.GetTypeInfo(typeof(T))
+            ?? throw new InvalidOperationException("缺少 JSON 类型定义。"));
+
+    internal static HttpContent JsonBody<T>(T request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(request, Metadata<T>()));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return content;
+    }
+
+    internal static HttpContent BinaryBody(ReadOnlyMemory<byte> body, string contentType, params string[] allowed)
+    {
+        if (allowed.Length != 0 && !allowed.Contains(contentType, StringComparer.Ordinal))
+            throw new ArgumentException("不支持的媒体类型。", nameof(contentType));
+        var content = new ReadOnlyMemoryContent(body);
+        content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        return content;
+    }
+
+    // Routes come exclusively from generated operations. No arbitrary destination can receive the token.
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod verb, string path,
+        CancellationToken cancellationToken, HttpContent? body)
+    {
+        using var request = new HttpRequestMessage(verb, path) { Content = body };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.IsSuccessStatusCode) return response;
+        using (response)
+        {
+            throw await HolaApiException.FromResponseAsync(response, token, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    internal async Task<T> ReadAsync<T>(HttpMethod verb, string path, CancellationToken cancellationToken,
+        HttpContent? body = null) where T : class
+    {
+        using var response = await SendAsync(verb, path, cancellationToken, body).ConfigureAwait(false);
+        return await DecodeAsync<T>(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<T?> OptionalAsync<T>(HttpMethod verb, string path, CancellationToken cancellationToken,
+        HttpContent? body = null) where T : class
+    {
+        using var response = await SendAsync(verb, path, cancellationToken, body).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NoContent) return null;
+        return await DecodeAsync<T>(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<T> DecodeAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)
+        where T : class
+    {
+        Validate(response, "application/json");
+        try
+        {
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            return await JsonSerializer.DeserializeAsync(stream, Metadata<T>(), cancellationToken).ConfigureAwait(false)
+                ?? throw HolaApiException.InvalidResponse(response, token);
+        }
+        catch (JsonException)
+        {
+            throw HolaApiException.InvalidResponse(response, token);
+        }
+    }
+
+    internal async Task NoContentAsync(HttpMethod verb, string path, CancellationToken cancellationToken,
+        HttpContent? body = null)
+    {
+        using var response = await SendAsync(verb, path, cancellationToken, body).ConfigureAwait(false);
+        if (response.StatusCode != HttpStatusCode.NoContent)
+            throw HolaApiException.InvalidResponse(response, token);
+    }
+
+    internal async Task<byte[]> DownloadAsync(HttpMethod verb, string path, CancellationToken cancellationToken,
+        string contentType)
+    {
+        using var response = await SendAsync(verb, path, cancellationToken, null).ConfigureAwait(false);
+        Validate(response, contentType);
+        return await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private void Validate(HttpResponseMessage response, string contentType)
+    {
+        if (response.StatusCode != HttpStatusCode.OK ||
+            !string.Equals(response.Content.Headers.ContentType?.MediaType, contentType, StringComparison.OrdinalIgnoreCase))
+            throw HolaApiException.InvalidResponse(response, token);
+    }
+}
