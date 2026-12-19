@@ -2,14 +2,18 @@
 
 两个客户端均使用个人 API 令牌。登录网站，从「开发者中心 → 个人 API 令牌」创建令牌，为应用授予所需的最少权限。完整令牌只显示一次。果果收款须另外申请开通，查询余额只需「果果账户」只读权限。
 
-| 语言 | 运行环境 | 接入 | 服务端提供的源码包 |
+[下载最新稳定版 ZIP](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip) · [版本记录和安装包](https://github.com/ssaaxxx/hola-sdk/releases) · [查看变更](CHANGELOG.md)
+
+从 GitHub Releases 下载所需版本的 Python wheel 或 NuGet 包，也可以解压稳定版 ZIP，在 `hola-sdk-release/` 下使用两种语言的源码。每个版本的 `SHA256SUMS.txt` 列出以上三个文件的校验值。
+
+| 语言 | 运行环境 | 接入 | 目录 |
 | --- | --- | --- | --- |
-| Python | 3.11 及以上，标准库 | [安装和示例](python/README.md) | `/developer/sdk/python.zip` |
-| C# | .NET 8 及以上，无第三方依赖 | [引用和示例](csharp/README.md) | `/developer/sdk/csharp.zip` |
+| Python | 3.11 及以上，标准库 | [安装和示例](python/README.md) | `python/` |
+| C# | .NET 8 及以上，无第三方依赖 | [引用和示例](csharp/README.md) | `csharp/` |
 
-在「开发者中心 → SDK」下载与当前网站契约匹配的源码包。下载需要网站会话，压缩包中不含站点地址、令牌或用户数据。
+需要固定版本时，请在发布记录中选择具体版本并保留对应文件。[主分支源码](https://github.com/ssaaxxx/hola-sdk/archive/refs/heads/main.zip)解压到 `hola-sdk-main/`，可能包含尚未正式发布的改动。使用新增方法前，请确认目标站点已支持对应接口。
 
-使用 SDK 仓库时，在本说明所在目录运行 `python -m pip install ./python` 安装 Python 客户端。C# 应用可运行 `dotnet add ../MyApp/MyApp.csproj reference ./csharp/Hola.Sdk/Hola.Sdk.csproj`，请将示例中的应用项目路径换成实际值。
+在本说明所在目录运行 `python -m pip install ./python` 安装 Python 客户端。C# 应用可运行 `dotnet add ../MyApp/MyApp.csproj reference ./csharp/Hola.Sdk/Hola.Sdk.csproj`，请将示例中的应用项目路径换成实际值。
 
 - 客户端构造时必须显式传入网站根地址和令牌原文。示例从 `HOLA_BASE_URL` 和 `HOLA_API_TOKEN` 读取。地址可含部署子路径，末尾省略 `/api`。使用 HTTPS，仅本机调试可用 HTTP。
 - SDK 仅支持接受个人 API 令牌的 HTTP 接口。可调用的操作取决于账号资格及令牌的模块权限。网站会话、个人令牌管理和 WebSocket 请参照站内 `/docs/api`。
@@ -23,16 +27,23 @@
 | --- | --- | --- |
 | 查询余额 | `client.wallet.get_balance()` | `await client.Wallet.GetBalanceAsync()` |
 | 读取钱包 | `client.wallet.get()` | `await client.Wallet.GetAsync()` |
+| 按同一快照遍历账单 | `client.wallet.iter_statement(start=start, end=end)` | `client.Wallet.IterateStatementAsync(start, end)` |
+| 生成待支付订单的付款链接 | `client.collections.get_payment_url(order)` | `client.Collections.GetPaymentUrl(order)` |
+| 等待并核对订单 | `client.collections.wait_for_payment(order_no, expected_amount=amount)` | `await client.Collections.WaitForPaymentAsync(orderNo, amount)` |
 | 核对收款单 | `client.collections.get_order(order_no)` | `await client.Collections.GetOrderAsync(orderNo)` |
 | 查询未读数 | `client.conversations.get_unread_count()` | `await client.Conversations.GetUnreadCountAsync()` |
 | 查看消息 | `client.messages.get(chat_id, message_id)` | `await client.Messages.GetAsync(chatId, messageId)` |
 | 查询上传额度 | `client.media.get_quota()` | `await client.Media.GetQuotaAsync()` |
+| 从本地发送文件 | `client.messages.send_file(chat_id, file=path, operation_id=op)` | `await client.Messages.SendFileAsync(chatId, path, op)` |
 | 设置农场通知免打扰 | `client.notifications.set_muted("farm", muted=True)` | `await client.Notifications.SetMutedAsync("farm", muted: true)` |
 
 写入需要对应模块的读写权限。Python 用命名参数表达操作，C# 对复杂命令使用强类型请求对象。
 
 - 开收款单前，先在业务系统中保存订单号、金额和用途。开单超时后，先按该订单号查单。
 - 每条新消息生成一次操作编号，和发送内容一起保存。重试时复用相同的操作编号及参数。
+- 上传和发送分两步完成。用 `on_uploaded` 或 `onUploaded` 先保存回执。发送失败时，可用原回执和编号继续发送。群聊同时保留确认时的入群序号。
+- Python 同步调用可用 `with HolaClient(...)` 复用连接，异步调用使用 `async with AsyncHolaClient(...)`。分页方法分别用 `for` 或 `async for` 遍历。C# 使用 `await foreach`。
+- 只读重试默认关闭。需要时将 Python 的 `max_read_retries` 或 C# 的 `MaxReadRetries` 设为 1 至 3。写请求和流式传输始终由接入方决定如何恢复。
 
 ## 版本与兼容性
 

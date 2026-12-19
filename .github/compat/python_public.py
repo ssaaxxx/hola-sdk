@@ -1,0 +1,299 @@
+"""Compare two trusted Python SDK trees without installing either package."""
+
+import argparse
+import ast
+from functools import cached_property
+import importlib.util
+import inspect
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from textwrap import dedent
+from types import UnionType
+from typing import Literal, Union, get_args, get_origin, get_type_hints, is_typeddict
+
+
+def load(root: Path, alias: str) -> dict[str, object]:
+    # Keep each version's relative imports, inherited methods and forward references isolated.
+    src = root / "src" / "hola_sdk"
+    if not (src / "py.typed").is_file():
+        raise ValueError(f"Missing typing marker in {src}")
+    spec = importlib.util.spec_from_file_location(alias, src / "__init__.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[alias] = module
+    spec.loader.exec_module(module)
+    exports = {f"hola_sdk.{name}": getattr(module, name) for name in module.__all__}
+    for part in ("client", "models", "async_client"):
+        if part == "async_client" and not (src / "async_client.py").is_file():
+            continue  # Published 1.0 and 1.1 had only the synchronous client.
+        submodule = importlib.import_module(f"{alias}.{part}")
+        for name, value in vars(submodule).items():
+            if name.startswith("_"):
+                continue
+            # Ignore imports from the standard library, e.g. TypedDict and cached_property.
+            if (getattr(value, "__module__", "").startswith(alias + ".")
+                    or get_origin(value) is not None or name == "API_VERSION"):
+                exports[f"hola_sdk.{part}.{name}"] = value
+    return exports
+
+
+def alternatives(annotation) -> frozenset[str]:
+    # get_args(Callable[[Model], None]) exposes its ordered parameters as a list.
+    # Comparing repr(list) would mistake the two import aliases for different models.
+    if isinstance(annotation, list):
+        return frozenset(["[" + ", ".join(" | ".join(sorted(alternatives(t))) for t in annotation) + "]"])
+    """Resolve aliases and ignore ordering in unions and literal choices."""
+    origin = get_origin(annotation)
+    args = get_args(annotation)
+    if origin in (Union, UnionType):
+        return frozenset().union(*(alternatives(arg) for arg in args))
+    if origin is Literal:
+        return frozenset(f"Literal[{arg!r}]" for arg in args)
+    value = origin or annotation
+    module = getattr(value, "__module__", "")
+    package, _, part = module.partition(".")
+    if package in ("_baseline", "_candidate"):
+        module = f"hola_sdk.{part}"
+    name = f"{module}.{getattr(value, '__qualname__', repr(value))}"
+    if args:
+        name += "[" + ", ".join(" | ".join(sorted(alternatives(arg))) for arg in args) + "]"
+    return frozenset([name])
+
+
+def methods(cls):
+    for name, member in inspect.getmembers_static(cls):
+        if name.startswith("_") and name not in {"__init__", "__enter__", "__exit__", "__aenter__", "__aexit__"}:
+            continue
+        if isinstance(member, cached_property):
+            yield name, ("property", member.func)
+        elif isinstance(member, property):
+            yield name, ("property", member.fget)
+        elif isinstance(member, (classmethod, staticmethod)):
+            yield name, (type(member).__name__, member.__func__)
+        elif inspect.isfunction(member):
+            yield name, ("method", member)
+
+
+def returned_models(exports):
+    """A Literal extension is safe for inputs, but may break exhaustive result handling."""
+    models = set()
+
+    def visit(annotation):
+        if is_typeddict(annotation):
+            if annotation not in models:
+                models.add(annotation)
+                for field in get_type_hints(annotation).values():
+                    visit(field)
+        else:
+            for arg in get_args(annotation):
+                visit(arg)
+
+    for item in exports.values():
+        if inspect.isclass(item) and not is_typeddict(item):
+            for _, (_, method) in methods(item):
+                visit(get_type_hints(method).get("return"))
+        elif inspect.isfunction(item):
+            visit(get_type_hints(item).get("return"))
+    return models
+
+
+def instance_fields(cls):
+    # Exception attributes are assigned in the handwritten constructor, not in annotations.
+    if not inspect.isfunction(cls.__init__):
+        return set()
+    tree = ast.parse(dedent(inspect.getsource(cls.__init__)))
+    return {node.attr for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
+            and isinstance(node.value, ast.Name) and node.value.id == "self"
+            and not node.attr.startswith("_")}
+
+
+class Comparison:
+    def __init__(self):
+        self.errors = []
+        self.additions = set()
+
+    def common(self, path, old, new):
+        for name in sorted(old.keys() - new.keys()):
+            self.errors.append(f"{path}.{name} removed")
+        self.additions.update(f"{path}.{key}" for key in new.keys() - old.keys())
+        return sorted(old.keys() & new.keys())
+
+    def annotation(self, path, old, new, *, input_only=False):
+        before, after = alternatives(old), alternatives(new)
+        if before == after:
+            return
+        if input_only and before < after:
+            self.additions.add(path)
+        else:
+            changes = []
+            if before - after:
+                changes.append("removed " + " | ".join(sorted(before - after)))
+            if after - before:
+                changes.append("added " + " | ".join(sorted(after - before)))
+            self.errors.append(f"{path} changed type ({', '.join(changes)})")
+
+    def signature(self, path, old, new):
+        if (inspect.iscoroutinefunction(old) != inspect.iscoroutinefunction(new) or
+                inspect.isasyncgenfunction(old) != inspect.isasyncgenfunction(new)):
+            self.errors.append(f"{path} changed sync/async behavior")
+        a, b = inspect.signature(old).parameters, inspect.signature(new).parameters
+        old_types, new_types = get_type_hints(old), get_type_hints(new)
+        p = inspect.Parameter
+        positional = (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+        old_order = [key for key in a if a[key].kind in positional]
+        new_order = [key for key in b if b[key].kind in positional]
+        if old_order != new_order[:len(old_order)]:
+            self.errors.append(f"{path} changed positional parameters {old_order} to {new_order}")
+        for key in b.keys() - a.keys():
+            if b[key].default is p.empty and b[key].kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+                self.errors.append(f"{path}.{key} added required parameter")
+        for key in self.common(path, a, b):
+            label = f"{path}.{key}"
+            if a[key].kind != b[key].kind:
+                self.errors.append(f"{label} changed parameter kind")
+            if a[key].default is not p.empty and b[key].default is p.empty:
+                self.errors.append(f"{label} became required")
+            elif a[key].default is p.empty and b[key].default is not p.empty:
+                self.additions.add(label)
+            elif repr(a[key].default) != repr(b[key].default):
+                self.errors.append(f"{label} changed default from {a[key].default!r} to {b[key].default!r}")
+            self.annotation(label, old_types.get(key, p.empty), new_types.get(key, p.empty), input_only=True)
+        self.annotation(f"{path} return", old_types.get("return", p.empty), new_types.get("return", p.empty))
+
+    def model(self, path, old, new, returned):
+        a, b = get_type_hints(old), get_type_hints(new)
+        for field in new.__required_keys__ - a.keys():
+            self.errors.append(f"{path}.{field} added required field")
+        for field in self.common(path, a, b):
+            if (field in old.__required_keys__) != (field in new.__required_keys__):
+                self.errors.append(f"{path}.{field} changed requiredness")
+            self.annotation(f"{path}.{field}", a[field], b[field], input_only=not returned)
+
+    def resource(self, path, old, new):
+        if issubclass(old, Exception):
+            if not issubclass(new, Exception) or old.__base__.__name__ != new.__base__.__name__:
+                self.errors.append(f"{path} changed exception hierarchy")
+        self.common(path, dict.fromkeys(instance_fields(old)), dict.fromkeys(instance_fields(new)))
+        a, b = dict(methods(old)), dict(methods(new))
+        for key in self.common(path, a, b):
+            if a[key][0] != b[key][0]:
+                self.errors.append(f"{path}.{key} changed member kind")
+            self.signature(f"{path}.{key}", a[key][1], b[key][1])
+
+    def compare(self, old, new):
+        returned = returned_models(old)
+        seen = set()
+        for key in self.common("exports", old, new):
+            a, b = old[key], new[key]
+            if (id(a), id(b)) in seen:
+                continue  # e.g. HolaClient is also re-exported at package level.
+            seen.add((id(a), id(b)))
+            if is_typeddict(a) and is_typeddict(b):
+                self.model(key, a, b, a in returned)
+            elif inspect.isclass(a) and inspect.isclass(b) and not (is_typeddict(a) or is_typeddict(b)):
+                self.resource(key, a, b)
+            elif inspect.isfunction(a) and inspect.isfunction(b):
+                self.signature(key, a, b)
+            elif get_origin(a) is not None or get_origin(b) is not None:
+                self.annotation(key, a, b, input_only=True)
+            elif type(a) is not type(b) or inspect.isclass(a):
+                self.errors.append(f"{key} changed export kind")
+
+
+def compare(baseline, candidate):
+    result = Comparison()
+    try:
+        result.compare(load(baseline, "_baseline"), load(candidate, "_candidate"))
+    finally:
+        for key in list(sys.modules):
+            if key.partition(".")[0] in ("_baseline", "_candidate"):
+                del sys.modules[key]
+    return result
+
+
+def self_test():
+    files = {
+        "__init__.py": 'from .client import Client, Error\n__all__ = ["Client", "Error"]',
+        "py.typed": "",
+        "client.py": dedent("""\
+            from functools import cached_property
+            from typing import Callable, Literal
+            from .models import Result
+            class Error(Exception):
+                def __init__(self, code: str):
+                    self.code = code
+            class _Transport:
+                def __init__(self, token: str, *, timeout: int = 60): pass
+            class Client(_Transport):
+                @cached_property
+                def media(self) -> "Media": pass
+            class Media:
+                def upload(self, callback: Callable[[Result], None]): pass
+                def send(self, first: int, last: int, *, kind: Literal["jpg", "gif"]) -> list[Result]: pass
+            """),
+        "models.py": dedent("""\
+            from typing import Literal, NotRequired, TypedDict
+            Item = TypedDict("Item", {"id": int, "meta": NotRequired[str], "state": Literal["ok", "error"]})
+            Result = TypedDict("Result", {"items": list[Item]})
+            """),
+    }
+    cases = [
+        ("", "", 0),
+        ('"jpg", "gif"', '"gif", "jpg"', 0),
+        ('"jpg", "gif"', '"gif", "jpg", "png"', 1),
+        ("]) ->", "], extra: int | None = None) ->", 1),
+        ('"id": int', '"id": int, "size": NotRequired[int]', 1),
+        ('"Client", "Error"', '"Client"', -1),
+        ("self.code = code", "self.other = code", -1),
+        ("timeout: int = 60", "timeout: int = 30", -1),
+        ("timeout: int = 60", "timeout: int", -1),
+        ("token: str, *,", "token: str,", -1),
+        ("@cached_property", "", -1),
+        ("def send", "async def send", -1),
+        ("Callable[[Result]", "Callable[[str]", -1),
+        ('"jpg", "gif"', '"gif"', -1),
+        ("first: int, last: int", "last: int, first: int", -1),
+        ("first: int", "start: int", -1),
+        ("]) ->", "], extra: int) ->", -1),
+        ("list[Result]", "Result", -1),
+        ('"id": int', '"id": str', -1),
+        ('"id": int', '"id": int, "size": int', -1),
+        ("NotRequired[str]", "str", -1),
+        ('"ok", "error"', '"ok", "error", "pending"', -1),
+    ]
+    with TemporaryDirectory() as tmp:
+        for index, (before, after, expected) in enumerate(cases):
+            root = Path(tmp) / str(index)
+            src = root / "src" / "hola_sdk"
+            src.mkdir(parents=True)
+            for name, source in files.items():
+                (src / name).write_text(source.replace(before, after), encoding="utf-8")
+            result = compare(Path(tmp) / "0", root)
+            if (-1 if result.errors else len(result.additions)) != expected:
+                raise AssertionError((before, after, result.errors, result.additions))
+    print(f"Passed {len(cases)} Python public API checks.")
+
+
+def main():
+    if sys.argv[1:] == ["--self-test"]:
+        self_test()
+        return 0
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline", type=Path)
+    parser.add_argument("candidate", type=Path)
+    args = parser.parse_args()
+    try:
+        result = compare(args.baseline, args.candidate)
+    except (AttributeError, ImportError, NameError, OSError, SyntaxError, TypeError, ValueError) as exc:
+        print(f"Cannot inspect Python SDK: {exc}", file=sys.stderr)
+        return 2
+    if result.errors:
+        print(*result.errors, sep="\n", file=sys.stderr)
+        return 1
+    print(f"PUBLIC_ADDITIONS={len(result.additions)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

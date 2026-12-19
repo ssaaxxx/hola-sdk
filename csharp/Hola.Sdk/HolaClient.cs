@@ -66,6 +66,18 @@ public sealed partial class HolaClient : IDisposable
 {
     private readonly HttpClient http;
     private readonly string token;
+    private readonly int maxReadRetries;
+    private const int MaxRetryDelaySeconds = 30;
+
+    /// <summary>GET 发生临时连接错误或收到 429、502、503、504 时的额外尝试次数，默认 0，最多 3 次。</summary>
+    public int MaxReadRetries
+    {
+        get => maxReadRetries;
+        init => maxReadRetries = value is >= 0 and <= 3
+            ? value : throw new ArgumentOutOfRangeException(nameof(MaxReadRetries));
+    }
+
+    internal Uri BaseAddress => http.BaseAddress!;
 
     /// <summary>创建个人令牌客户端，保留站点地址中的反向代理路径前缀。</summary>
     /// <param name="baseUrl">必须显式指定 HTTPS 站点根地址。本机回环地址允许 HTTP。</param>
@@ -159,15 +171,39 @@ public sealed partial class HolaClient : IDisposable
 
     // Routes come exclusively from generated operations. No arbitrary destination can receive the token.
     private async Task<HttpResponseMessage> SendAsync(HttpMethod verb, string path,
-        CancellationToken cancellationToken, HttpContent? body)
+        CancellationToken cancellationToken, HttpContent? body,
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
-        using var request = new HttpRequestMessage(verb, path) { Content = body };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        if (response.IsSuccessStatusCode) return response;
-        using (response)
+        // Only buffered reads are eligible. Transfers never append a replay to a caller's stream.
+        int retries = verb == HttpMethod.Get && body is null && completion == HttpCompletionOption.ResponseContentRead
+            ? MaxReadRetries : 0;
+        for (var attempt = 0; ; attempt++)
         {
-            throw await HolaApiException.FromResponseAsync(response, token, cancellationToken).ConfigureAwait(false);
+            TimeSpan? retryAfter = null;
+            using var request = new HttpRequestMessage(verb, path) { Content = body };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            try
+            {
+                var response = await http.SendAsync(request, completion, cancellationToken).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode) return response;
+                using (response)
+                {
+                    var error = await HolaApiException.FromResponseAsync(response, token, cancellationToken)
+                        .ConfigureAwait(false);
+                    retryAfter = error.RetryAfter;
+                    if (attempt >= retries || (int)error.StatusCode is not (429 or 502 or 503 or 504) ||
+                        retryAfter > TimeSpan.FromSeconds(MaxRetryDelaySeconds) ||
+                        (retryAfter is null && response.Headers.Contains("Retry-After")))
+                        throw error;
+                }
+            }
+            catch (HttpRequestException ex) when (attempt < retries && ex.HttpRequestError is
+                HttpRequestError.ConnectionError or HttpRequestError.ResponseEnded or HttpRequestError.NameResolutionError)
+            {
+                // No response bytes have been exposed to the caller yet.
+            }
+            await Task.Delay(retryAfter ?? TimeSpan.FromMilliseconds(250 << attempt), cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 

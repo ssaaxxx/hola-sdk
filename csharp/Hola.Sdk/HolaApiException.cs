@@ -12,6 +12,17 @@ public sealed class HolaApiException : Exception
     /// <summary>业务错误码。响应缺失错误码时为 http_error，成功响应无法解析时为 invalid_response。</summary>
     public string Code { get; }
 
+    /// <summary>错误类别。用于选择处理提示，不能据此判断写入是否成功。</summary>
+    public string Category => (int)StatusCode switch
+    {
+        401 => "authentication",
+        403 => "permission",
+        429 => "rate_limit",
+        >= 500 and < 600 => "server",
+        >= 200 and < 300 => "invalid_response",
+        _ => "request"
+    };
+
     /// <summary>本次请求的追踪编号。</summary>
     public string? RequestId { get; }
 
@@ -49,13 +60,18 @@ public sealed class HolaApiException : Exception
         var wait = retry?.Delta ?? retry?.Date - DateTimeOffset.UtcNow;
         if (wait < TimeSpan.Zero) wait = TimeSpan.Zero;
         var id = HeaderId(response, token);
-        // SendAsync buffers the response, including compressed or chunked error bodies.
-        var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        if (stream.Length is > 0 and <= 65536)
+        // Streaming downloads may return a non-seekable error stream without a known length.
+        const int errorLimit = 64 * 1024;
+        HttpStatusCode status = response.StatusCode;
+        if (response.Content.Headers.ContentLength is not (0 or > errorLimit))
         {
+            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            byte[] bytes = new byte[response.Content.Headers.ContentLength ?? (errorLimit + 1)];
+            int length = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, cancellationToken).ConfigureAwait(false);
             try
             {
-                using var json = JsonDocument.Parse(stream);
+                if (length is 0 or > errorLimit) return Fallback();
+                using var json = JsonDocument.Parse(bytes.AsMemory(0, length));
                 if (json.RootElement.ValueKind == JsonValueKind.Object)
                 {
                     string? Field(string name) => json.RootElement.TryGetProperty(name, out var item)
@@ -69,6 +85,8 @@ public sealed class HolaApiException : Exception
             }
             catch (JsonException) { /* Proxies may return an HTML error page. Keep the status and safe headers. */ }
         }
-        return new(response.StatusCode, "http_error", $"HTTP {(int)response.StatusCode}", id, retryAfter: wait);
+        return Fallback();
+
+        HolaApiException Fallback() => new(status, "http_error", $"HTTP {(int)status}", id, retryAfter: wait);
     }
 }

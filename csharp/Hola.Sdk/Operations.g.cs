@@ -531,7 +531,11 @@ public sealed partial class MediaClient
     /// <param name="messageId">短期地址指定的原消息 ID。</param>
     /// <param name="cancellationToken">取消等待本次请求。</param>
     public Task<byte[]> DownloadFileAsync(string mediaId, string messageId, CancellationToken cancellationToken = default) =>
-        client.DownloadAsync(HttpMethod.Get, $"api/messaging/media/files/{Segment(mediaId)}/content" + Query(("messageId", messageId ?? throw new ArgumentNullException(nameof(messageId)))), cancellationToken, "application/octet-stream");
+        client.DownloadAsync(HttpMethod.Get, DownloadFilePath(mediaId, messageId), cancellationToken, DownloadFileType);
+
+    private static string DownloadFilePath(string mediaId, string messageId) =>
+        $"api/messaging/media/files/{Segment(mediaId)}/content" + Query(("messageId", messageId ?? throw new ArgumentNullException(nameof(messageId))));
+    private const string DownloadFileType = "application/octet-stream";
 
     /// <summary>上传聊天文件</summary>
     /// <remarks>PUT /api/messaging/media/files/{operationId} · chat</remarks>
@@ -540,7 +544,11 @@ public sealed partial class MediaClient
     /// <param name="content">要上传的原始字节。</param>
     /// <param name="cancellationToken">取消等待本次请求。</param>
     public Task<ChatFileItem> UploadFileAsync(string operationId, string name, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default) =>
-        client.ReadAsync<ChatFileItem>(HttpMethod.Put, $"api/messaging/media/files/{Segment(operationId)}" + Query(("name", name ?? throw new ArgumentNullException(nameof(name)))), cancellationToken, BinaryBody(content, "application/octet-stream"));
+        client.ReadAsync<ChatFileItem>(HttpMethod.Put, UploadFilePath(operationId, name), cancellationToken, BinaryBody(content, UploadFileType));
+
+    private static string UploadFilePath(string operationId, string name) =>
+        $"api/messaging/media/files/{Segment(operationId)}" + Query(("name", name ?? throw new ArgumentNullException(nameof(name))));
+    private const string UploadFileType = "application/octet-stream";
 
     /// <summary>查询今日上传额度</summary>
     /// <remarks>GET /api/messaging/media/quota · chat</remarks>
@@ -569,7 +577,11 @@ public sealed partial class MediaClient
     /// <param name="contentType">媒体类型，支持 image/gif、image/jpeg、image/png、image/webp。</param>
     /// <param name="cancellationToken">取消等待本次请求。</param>
     public Task<ChatMediaItem> UploadImageAsync(string operationId, ReadOnlyMemory<byte> content, string contentType, CancellationToken cancellationToken = default) =>
-        client.ReadAsync<ChatMediaItem>(HttpMethod.Put, $"api/messaging/media/uploads/{Segment(operationId)}", cancellationToken, BinaryBody(content, contentType, "image/gif", "image/jpeg", "image/png", "image/webp"));
+        client.ReadAsync<ChatMediaItem>(HttpMethod.Put, UploadImagePath(operationId), cancellationToken, BinaryBody(content, contentType, UploadImageTypes));
+
+    private static string UploadImagePath(string operationId) =>
+        $"api/messaging/media/uploads/{Segment(operationId)}";
+    private static readonly string[] UploadImageTypes = ["image/gif", "image/jpeg", "image/png", "image/webp"];
 
     /// <summary>取得短期图片地址</summary>
     /// <remarks>GET /api/messaging/media/{mediaId}/access · chat</remarks>
@@ -588,7 +600,11 @@ public sealed partial class MediaClient
     /// <param name="messageId">授权消息所用的消息 ID。本人收藏入口省略。</param>
     /// <param name="cancellationToken">取消等待本次请求。</param>
     public Task<byte[]> DownloadImageAsync(string mediaId, string variant, string? messageId = null, CancellationToken cancellationToken = default) =>
-        client.DownloadAsync(HttpMethod.Get, $"api/messaging/media/{Segment(mediaId)}/content" + Query(("variant", variant ?? throw new ArgumentNullException(nameof(variant))), ("messageId", messageId)), cancellationToken, "image/webp");
+        client.DownloadAsync(HttpMethod.Get, DownloadImagePath(mediaId, variant, messageId), cancellationToken, DownloadImageType);
+
+    private static string DownloadImagePath(string mediaId, string variant, string? messageId) =>
+        $"api/messaging/media/{Segment(mediaId)}/content" + Query(("variant", variant ?? throw new ArgumentNullException(nameof(variant))), ("messageId", messageId));
+    private const string DownloadImageType = "image/webp";
 }
 
 /// <summary>通过 HolaClient.Messages 调用。</summary>
