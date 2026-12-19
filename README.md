@@ -9,10 +9,10 @@
 
 在「开发者中心 → SDK」下载与当前网站契约匹配的源码包。下载需要网站会话，压缩包中不含站点地址、令牌或用户数据。
 
-也可以从本说明所在的目录直接安装。Python 运行 `python -m pip install ./python`。C# 运行 `dotnet add <你的项目.csproj> reference ./csharp/Hola.Sdk/Hola.Sdk.csproj`，将项目路径换成实际值。
+使用 SDK 仓库时，在本说明所在目录运行 `python -m pip install ./python` 安装 Python 客户端。C# 应用可运行 `dotnet add ../MyApp/MyApp.csproj reference ./csharp/Hola.Sdk/Hola.Sdk.csproj`，请将示例中的应用项目路径换成实际值。
 
 - 客户端构造时必须显式传入网站根地址和令牌原文。示例从 `HOLA_BASE_URL` 和 `HOLA_API_TOKEN` 读取。地址可含部署子路径，末尾省略 `/api`。使用 HTTPS，仅本机调试可用 HTTP。
-- OpenAPI 每个操作的 `security` 决定是否生成方法，只有声明 `personalToken` 的 HTTP 接口纳入 SDK。可调用的操作还取决于账号资格及令牌的模块权限。网站会话、个人令牌管理和 WebSocket 请参照站内 `/docs/api`。
+- SDK 仅支持接受个人 API 令牌的 HTTP 接口。可调用的操作取决于账号资格及令牌的模块权限。网站会话、个人令牌管理和 WebSocket 请参照站内 `/docs/api`。
 - 不自动跟随重定向或重试写入。遇到网络中断、超时或失败，请按站内 `/docs/api/reference` 的接口说明核实原业务结果和重发条件。响应中如有请求编号，可在「个人 API 令牌 → 调用日志」查询。
 
 ## 从业务操作开始
@@ -46,4 +46,4 @@
 
 例如 1.1.0 增加钱包单笔提醒门槛，原来的收支范围设置继续可用。只有主动调用 Python 的 `client.notifications.set_wallet_threshold(threshold=100)` 或 C# 的 `await client.Notifications.SetWalletThresholdAsync(threshold: 100)` 才会写入个人门槛。
 
-已发布用法进入废弃期时，说明受影响的接口、建议替代方法、迁移示例和预计停止支持的日期。迁移期内保留旧调用和测试。升级前请先核对未完成的写请求，沿用原操作编号或订单号。
+已发布用法进入废弃期时，升级说明会列出受影响的接口、替代方法、迁移示例和预计停止支持的日期。迁移期内仍可使用原有调用。升级前请先核对未完成的写请求，沿用原操作编号或订单号。

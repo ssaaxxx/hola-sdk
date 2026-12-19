@@ -10,7 +10,7 @@
 
 ## 接入
 
-从开发者中心下载源码包并解压。在应用目录添加项目引用，将路径替换为解压位置。
+从开发者中心下载源码包并解压，或使用 SDK 仓库的 `csharp/` 目录。在应用目录添加项目引用，将示例中的项目名和路径换成实际值。
 
 ```sh
 dotnet add MyApp.csproj reference ../Hola.Sdk/Hola.Sdk.csproj
@@ -108,15 +108,3 @@ static async Task<CollectionOrderView> CreateOrderAsync(
 - 无正文的命令返回 `Task`。`client.CheckIn.GetBindingAsync()` 在未绑定时将 HTTP 204 返回为 `null`。
 - `client.Farm.ExecuteAsync` 和 `client.Fishing.ExecuteAsync` 必须明确指定 `Action`。农场的所有操作，以及渔场的 `Begin`、`UpgradeRod`，还需提供用户确认过的规则版本 `Version`。SDK 在发送前检查，操作无效或缺少所需版本时抛出 `ArgumentException`。
 - 上传文件和图片使用 `ReadOnlyMemory<byte>`。图片需显式传 `image/jpeg`、`image/png`、`image/webp` 或 `image/gif`。文件内容按需调用 `client.Media.DownloadFileAsync(mediaId, messageId)` 下载，返回 `byte[]`。客户端单次响应缓冲上限 32 MiB，服务端业务配额另计。
-
-## 仓库维护
-
-下载包仅包含库项目与说明。生成器和离线测试位于源码仓库的 `Sdk/csharp/`。在仓库根目录执行以下命令。生成器需要 Python 3.10 及以上版本，测试仅访问本机回环地址并使用虚构令牌。
-
-```sh
-python Sdk/csharp/generate.py
-python Sdk/csharp/generate.py --check
-dotnet run --project Sdk/csharp/tests/Hola.Sdk.Tests.csproj
-```
-
-`--check` 按 `docs/openapi.json` 与两种语言共用的 `Sdk/operations.json` 核对生成结果，不写入文件。

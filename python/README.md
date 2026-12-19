@@ -10,7 +10,11 @@
 
 ## 安装与首次调用
 
-将下载的源码包解压，在包含 `pyproject.toml` 的目录运行 `python -m pip install .`。如果使用完整仓库，在仓库根目录运行 `python -m pip install ./Sdk/python`。
+从开发者中心下载源码包并解压，或进入 SDK 仓库的 `python/` 目录。在包含 `pyproject.toml` 的目录执行以下命令。
+
+```sh
+python -m pip install .
+```
 
 在开发者中心创建具有果果账户读取权限的个人 API 令牌。示例从环境变量读取站点地址 `HOLA_BASE_URL` 和令牌原文 `HOLA_API_TOKEN`。请勿将令牌写入源码或日志。
 
@@ -107,15 +111,3 @@ messages = client.messages.get_many(
 - HTTP 503 且错误码为 `deployment_draining` 或 `deployment_maintenance` 时，`exc.submitted is False` 表示**本次尝试**未被受理。此前的请求仍可能已经生效。`submitted` 缺失或类型不符合布尔值时为 `None`，此时受理情况未知。
 - 网络中断、超时、响应格式异常或响应超过 32 MiB 时抛出 `HolaTransportError`。已收到追踪编号时可读取 `request_id`。两类异常都继承自 `HolaError`。无效站点地址和令牌格式会在发出请求前触发 `ValueError`。
 - SDK 不会自动重发请求。写操作遇到超时、中断或结果未知时，先用原编号核对业务状态。确认接口允许重试后，沿用原编号和原参数。请参阅站内 `/docs/api/reference` 的接口说明。
-
-## 维护和验证
-
-生成脚本、OpenAPI 契约和离线测试位于完整源码仓库。以下命令从仓库根目录运行。
-
-```sh
-python Sdk/python/tools/generate.py
-python Sdk/python/tools/generate.py --check
-python -m unittest discover -s Sdk/python/tests -v
-```
-
-生成器从 `docs/openapi.json` 选取接受 `personalToken` 的操作，按 `Sdk/operations.json` 分组命名，更新 `client.py` 和 `models.py`。`--check` 只核对生成结果。
