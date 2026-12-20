@@ -30,6 +30,10 @@ _deadline: ContextVar[float | None] = ContextVar("hola_deadline", default=None)
 class HolaError(Exception):
     """一次 API 请求失败。读取业务结果时仍需核对成功响应中的状态。"""
 
+    operation_id: str | None = None
+    upload_operation_id: str | None = None
+    media_id: str | None = None
+
 
 class HolaCancelledError(HolaError):
     """调用方停止了传输。需核对原操作是否已经生效。"""
@@ -87,7 +91,7 @@ class HolaTransportError(HolaError):
 
 
 def _retry_delay(error: HolaApiError | HolaTransportError, attempt: int) -> float | None:
-    delay = 0.25 * 2 ** attempt
+    delay: float = 0.25 * 2 ** attempt
     if isinstance(error, HolaTransportError):
         return delay if error.category == "network" else None
     if error.status_code not in _READ_RETRY_STATUSES:
@@ -159,7 +163,7 @@ class _Transport:
         self._root = base_url.rstrip("/")
         self._lock = threading.Lock()
         self._reuse = False
-        self._idle: http.client.HTTPConnection | None = None
+        self._idle: list[http.client.HTTPConnection] = []
 
     def __enter__(self) -> Self:
         """仅在 with 作用域内保留空闲连接，原有普通调用仍逐次关闭。"""
@@ -172,40 +176,41 @@ class _Transport:
     def __exit__(self, *args: object) -> None:
         with self._lock:
             self._reuse = False
-            idle, self._idle = self._idle, None
-        if idle is not None:
-            idle.close()
+            idle, self._idle = self._idle, []
+        for connection in idle:
+            connection.close()
 
     def _connect(self) -> http.client.HTTPConnection:
-        timeout = self._timeout
-        remaining = _remaining()
-        if remaining is None:
+        while True:
+            timeout = self._timeout
+            if (remaining := _remaining()) is not None:
+                timeout = min(timeout, remaining) if timeout is not None else remaining
             with self._lock:
-                idle, self._idle = self._idle, None
-            if idle is not None:
-                # Readability with no outstanding request usually means the
-                # server closed its end during an idle period. Reconnect before
-                # writing any bytes, never replay a write after a failed send.
-                try:
-                    if idle.sock is not None and not select.select([idle.sock], [], [], 0)[0]:
-                        return idle
-                except (OSError, ValueError):
-                    pass
-                idle.close()
-        else:
-            timeout = min(timeout, remaining) if timeout is not None else remaining
+                if not self._idle:
+                    break
+                idle = self._idle.pop()
+            # Reconnect before writing to a closed idle socket. Each checkout
+            # must apply its own deadline, even following a timed payment wait.
+            try:
+                if idle.sock is not None and not select.select([idle.sock], [], [], 0)[0]:
+                    if idle.timeout != timeout:
+                        idle.sock.settimeout(timeout)
+                        idle.timeout = timeout
+                    return idle
+            except (OSError, ValueError):
+                pass
+            idle.close()
         connect = http.client.HTTPSConnection if self._scheme == "https" else http.client.HTTPConnection
         connection = connect(self._host, self._port, timeout=timeout)
         connection.set_debuglevel(0)
         return connection
 
     def _release(self, connection: http.client.HTTPConnection, reusable: bool) -> None:
-        # A single idle connection suffices for sequential callers. Concurrent calls
-        # always have exclusive connections and never queue behind a slow response.
-        if reusable and _deadline.get() is None and connection.sock is not None:
+        # Limit only idle connections. A slow stream never blocks other requests.
+        if reusable and connection.sock is not None:
             with self._lock:
-                if self._reuse and self._idle is None:
-                    self._idle = connection
+                if self._reuse and len(self._idle) < 4:
+                    self._idle.append(connection)
                     return
         connection.close()
 

@@ -19,9 +19,43 @@
 - SDK 仅支持接受个人 API 令牌的 HTTP 接口。可调用的操作取决于账号资格及令牌的模块权限。网站会话、个人令牌管理和 WebSocket 请参照站内 `/docs/api`。
 - 不自动跟随重定向或重试写入。遇到网络中断、超时或失败，请按站内 `/docs/api/reference` 的接口说明核实原业务结果和重发条件。响应中如有请求编号，可在「个人 API 令牌 → 调用日志」查询。
 
-## 从业务操作开始
+## 选择入口
 
-两个 SDK 使用同一套资源和操作名。以下假定已按各语言的接入说明创建 `client`。只查余额和未读数时可直接拿整数，需要其他字段时使用返回完整对象的方法。
+从 1.3.0 开始，同一个包提供两个入口。应用代码用 `HolaApp` 操作会话、订单和地块。需要逐项控制请求参数时，可以取出它的 `HolaClient`。两层共享连接、账号、超时与重试配置。已有项目可以继续单独使用 `HolaClient`。
+
+| 用法 | Python | C# |
+| --- | --- | --- |
+| 创建应用 | `with HolaApp(base_url, token) as app:` | `using var app = new HolaApp(baseUrl, token);` |
+| 访问底层客户端 | `client = app.api` | `var client = app.Api;` |
+
+Python 异步入口为 `async with AsyncHolaApp(base_url, token) as app:`，此时 `app.api` 是 `AsyncHolaClient`。退出作用域时由应用管理连接，底层客户端无需重复释放。
+
+## 常用业务操作
+
+| 任务 | Python | C# |
+| --- | --- | --- |
+| 精确查找账号 | `user = app.users.find("alice")` | `var user = await app.Users.FindAsync("alice");` |
+| 读取会话列表 | `app.chats.list()` | `await app.Chats.ListAsync()` |
+| 最新一条 | `chat.latest()` | `await chat.LatestAsync()` |
+| 打开会话 | `chat = app.chats.open(chat_id)` | `var chat = await app.Chats.OpenAsync(chatId);` |
+| 发送文字 | `receipt = chat.send("周末见")` | `var receipt = await chat.SendAsync("周末见");` |
+| 查看最近消息 | `chat.history(limit=20)` | `chat.HistoryAsync(limit: 20)` |
+| 回复一条消息 | `message.reply("收到")` | `await message.ReplyAsync("收到");` |
+| 今日收入 | `app.wallet.today().income` | `(await app.Wallet.TodayAsync()).Income` |
+| 按单号和预期金额批量查单 | `app.payments.get_many(expected)` | `await app.Payments.GetManyAsync(expected)` |
+| 查询余额 | `app.wallet.balance()` | `await app.Wallet.BalanceAsync();` |
+| 查最近七天账单 | `app.wallet.statement(days=7)` | `app.Wallet.StatementAsync(days: 7)` |
+| 读取农场 | `farm = app.farm.load()` | `var farm = await app.Farm.LoadAsync();` |
+| 按需读取库存 | `farm.inventory()` | `await farm.InventoryAsync();` |
+| 读取未读通知 | `app.notifications.unread()` | `app.Notifications.UnreadAsync()` |
+
+只在访问网络时等待。Python 异步调用使用 `await` 和 `async for`，C# 通过 `await foreach` 遍历。读取消息历史不会自动标记已读或下载附件。
+
+高层文字、图片、文件发送和转发都返回 `SentMessage`，包含会话、操作编号、消息编号和序号。上传文件或图片时还会附带媒体回执。批量查单的 `expected` 是订单号到预期金额的映射，一次 1 至 20 项。结果不全或金额不符时停止交付，按原单号核对。
+
+## 直接使用资源接口
+
+下面的 `client` 可以来自应用，也可以单独构造。资源方法允许指定分页、操作编号和请求字段。消息、账单等业务对象通过 `raw` 或 `Raw` 提供原始响应数据。
 
 | 操作 | Python | C# |
 | --- | --- | --- |
@@ -40,7 +74,7 @@
 写入需要对应模块的读写权限。Python 用命名参数表达操作，C# 对复杂命令使用强类型请求对象。
 
 - 开收款单前，先在业务系统中保存订单号、金额和用途。开单超时后，先按该订单号查单。
-- 每条新消息生成一次操作编号，和发送内容一起保存。重试时复用相同的操作编号及参数。
+- 每次省略操作编号发送都是一条新消息。需要可靠重试时，用 `chat.prepare_send(text)` 或 `chat.PrepareSend(text)` 先生成请求，按站点和账号保存导出的 JSON，确认保存成功再提交。重试复用原请求。
 - 上传和发送分两步完成。用 `on_uploaded` 或 `onUploaded` 先保存回执。发送失败时，可用原回执和编号继续发送。群聊同时保留确认时的入群序号。
 - Python 同步调用可用 `with HolaClient(...)` 复用连接，异步调用使用 `async with AsyncHolaClient(...)`。分页方法分别用 `for` 或 `async for` 遍历。C# 使用 `await foreach`。
 - 只读重试默认关闭。需要时将 Python 的 `max_read_retries` 或 C# 的 `MaxReadRetries` 设为 1 至 3。写请求和流式传输始终由接入方决定如何恢复。

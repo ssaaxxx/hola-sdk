@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Callable, Coroutine, Iterator
 from functools import wraps
 import math
+from random import uniform
 import re
 from threading import Event
 import time
@@ -46,11 +47,11 @@ def _async_method(method: Callable[Concatenate[_T, _P], _R]) -> Callable[
 
 
 def _statement_pages(fetch: Callable[..., models.FruitStatement], start: str, end: str,
-                     direction: str | None) -> Iterator[list[models.FruitStatementItem]]:
+                     direction: str | None, take: int | None = None) -> Iterator[list[models.FruitStatementItem]]:
     after = snapshot = None
     seen: set[str] = set()
     while True:
-        page = fetch(start=start, end=end, direction=direction, after=after, snapshot=snapshot)
+        page = fetch(start=start, end=end, direction=direction, after=after, snapshot=snapshot, take=take)
         revision = page.get("snapshot")
         items = page.get("items")
         after = page.get("nextCursor")
@@ -75,24 +76,63 @@ def _payment_url(root: str, order: models.CollectionOrderView | models.Collectio
     return root + "/fruit/pay/" + code
 
 
-def _wait_for_payment(fetch: Callable[[str], models.CollectionOrderView], order_no: str,
-                      expected_amount: int, timeout: float, poll_interval: float) -> models.CollectionOrderView:
+def _payment_start(expected_amount: int, timeout: float, poll_interval: float) -> float:
     if type(expected_amount) is not int or expected_amount <= 0:
         raise ValueError("expected_amount 必须为正整数")
     if not math.isfinite(timeout) or timeout <= 0 or not math.isfinite(poll_interval) or poll_interval < 1:
         raise ValueError("timeout 必须为正数，poll_interval 至少为 1 秒")
-    limit = _deadline.set(time.monotonic() + timeout)
+    return time.monotonic()
+
+
+def _terminal(order: models.CollectionOrderView | models.CollectionResultOrder, order_no: str, amount: int) -> bool:
+    if order.get("orderNo") != order_no or _integer(order.get("amount"), "金额") != amount:
+        raise HolaTransportError("收款回执与原订单号或金额不符，请核对原订单")
+    if order.get("status") in ("paid", "expired", "disabled"):
+        return True
+    if order.get("status") != "pending":
+        raise HolaTransportError("无法识别收款状态，请核对原订单")
+    return False
+
+
+def _poll_delay(start: float, interval: float, adaptive: bool) -> float:
+    if not adaptive:
+        return interval
+    elapsed = time.monotonic() - start
+    return (2 if elapsed < 10 else 4 if elapsed < 30 else 6) * uniform(0.9, 1.1)
+
+
+def _wait_for_payment(fetch: Callable[[str], models.CollectionOrderView], order_no: str,
+                      expected_amount: int, timeout: float, poll_interval: float,
+                      adaptive: bool = False) -> models.CollectionOrderView:
+    start = _payment_start(expected_amount, timeout, poll_interval)
+    limit = _deadline.set(start + timeout)
     try:
         while True:
             _remaining()
             order = fetch(order_no)
             _remaining()
-            if order.get("orderNo") != order_no or _integer(order.get("amount"), "金额") != expected_amount:
-                raise HolaTransportError("收款回执与原订单号或金额不符，请核对原订单")
-            if order.get("status") in ("paid", "expired", "disabled"):
+            if _terminal(order, order_no, expected_amount):
                 return order
-            if order.get("status") != "pending":
-                raise HolaTransportError("无法识别收款状态，请核对原订单")
-            _pause(poll_interval)
+            _pause(_poll_delay(start, poll_interval, adaptive))
+    finally:
+        _deadline.reset(limit)
+
+
+async def _wait_async(fetch: Callable[[str], models.CollectionOrderView], order_no: str, expected_amount: int,
+                      timeout: float, poll_interval: float, adaptive: bool = False) -> models.CollectionOrderView:
+    start = _payment_start(expected_amount, timeout, poll_interval)
+    limit = _deadline.set(start + timeout)
+    try:
+        # A worker is needed only during HTTP. The event loop owns both the
+        # polling timer and total timeout, including any executor queue time.
+        async with asyncio.timeout(timeout):
+            while True:
+                order = await _run(fetch, order_no)
+                _remaining()
+                if _terminal(order, order_no, expected_amount):
+                    return order
+                await asyncio.sleep(_poll_delay(start, poll_interval, adaptive))
+    except TimeoutError:
+        raise TimeoutError("等待支付超时，请按原订单号继续核对状态") from None
     finally:
         _deadline.reset(limit)

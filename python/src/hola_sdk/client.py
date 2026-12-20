@@ -142,6 +142,14 @@ class CheckIn(_Resource):
 
 class Collections(_Resource):
 
+    def get_orders(self, *, order_nos: str) -> list[models.CollectionOrderView]:
+        """批量核对收款订单。GET /api/fruit/collections/orders（collections）。"""
+        return cast(list[models.CollectionOrderView], self._client._request(
+            "GET", "/api/fruit/collections/orders",
+            query={"orderNos": order_nos},
+            array=True,
+        ))
+
     def create_order(self, *, order_no: str, amount: str | int, purpose: str) -> models.CollectionResult:
         """创建单次果果收款码。POST /api/fruit/collections/orders（collections）。"""
         payload: models.CollectionOrderRequest = {"orderNo": order_no, "amount": amount, "purpose": purpose}
@@ -231,6 +239,12 @@ class Conversations(_Resource):
             statuses=(204,),
         )
 
+    def get_summary(self, conversation_id: str) -> models.ConversationIdentity:
+        """读取当前会话身份。GET /api/messaging/conversations/{id}/summary（chat）。"""
+        return cast(models.ConversationIdentity, self._client._request(
+            "GET", f"/api/messaging/conversations/{_segment(conversation_id)}/summary",
+        ))
+
     def start_direct(self, *, other_id: str) -> models.ConversationReference:
         """发起私聊。POST /api/messaging/direct-conversations（chat）。"""
         payload: models.MessagingStartDirectRequest = {"otherId": other_id}
@@ -262,6 +276,21 @@ class Conversations(_Resource):
         return cast(list[models.MessageUser], self._client._request(
             "GET", "/api/messaging/users",
             query={"search": search},
+            array=True,
+        ))
+
+    def find_user(self, *, user_name: str) -> models.MessageUser:
+        """按完整账号名查找聊天对象。GET /api/messaging/users/by-name（chat）。"""
+        return cast(models.MessageUser, self._client._request(
+            "GET", "/api/messaging/users/by-name",
+            query={"userName": user_name},
+        ))
+
+    def list(self, *, take: str | int | None = None, skip: str | int | None = None) -> list[models.ConversationSummary]:
+        """分页读取会话摘要。GET /api/messaging/conversations（chat）。"""
+        return cast(list[models.ConversationSummary], self._client._request(
+            "GET", "/api/messaging/conversations",
+            query={"take": take, "skip": skip},
             array=True,
         ))
 
@@ -858,6 +887,25 @@ class Messages(_Resource, _Cards):
             statuses=(204,),
         )
 
+    def deliver(
+        self,
+        conversation_id: str,
+        *,
+        card: models.SendCardBody | None | _Unset = _Unset.OMIT,
+        forward: models.ForwardTextBody | None | _Unset = _Unset.OMIT,
+    ) -> models.ChatReceipt:
+        """发送单条媒体或转发文字并取得回执。POST /api/messaging/conversations/{id}/deliveries（chat）。"""
+        payload: models.DeliverMessageRequest = {}
+        if card is not _Unset.OMIT:
+            payload["card"] = card
+        if forward is not _Unset.OMIT:
+            payload["forward"] = forward
+        return cast(models.ChatReceipt, self._client._request(
+            "POST", f"/api/messaging/conversations/{_segment(conversation_id)}/deliveries",
+            body=payload,
+            content_type="application/json",
+        ))
+
     def forward_bundle(
         self,
         conversation_id: str,
@@ -1000,6 +1048,20 @@ class Messages(_Resource, _Cards):
             array=True,
         ))
 
+    def get_timeline(
+        self,
+        conversation_id: str,
+        *,
+        before: str | int | None = None,
+        after: str | int | None = None,
+        take: str | int | None = None,
+    ) -> models.ConversationTimeline:
+        """分页读取会话消息。GET /api/messaging/conversations/{id}/timeline（chat）。"""
+        return cast(models.ConversationTimeline, self._client._request(
+            "GET", f"/api/messaging/conversations/{_segment(conversation_id)}/timeline",
+            query={"before": before, "after": after, "take": take},
+        ))
+
     def report(self, message_id: str, *, reason: str) -> None:
         """举报可见聊天消息。POST /api/messaging/messages/{id}/reports（chat）。"""
         payload: models.ReportMessageBody = {"reason": reason}
@@ -1012,20 +1074,6 @@ class Messages(_Resource, _Cards):
 
 
 class Notifications(_Resource):
-
-    def list(
-        self,
-        *,
-        page: str | int | None = None,
-        unread_only: bool | None = None,
-        channel: str | None = None,
-    ) -> list[models.NotificationItem]:
-        """分页读取自己的通知。GET /api/messaging/notifications（notice）。"""
-        return cast(list[models.NotificationItem], self._client._request(
-            "GET", "/api/messaging/notifications",
-            query={"page": page, "unreadOnly": unread_only, "channel": channel},
-            array=True,
-        ))
 
     def set_wallet_delivery(self, *, delivery: str) -> None:
         """设置钱包收支通知。PUT /api/messaging/notifications/channels/wallet/delivery（notice）。"""
@@ -1090,6 +1138,20 @@ class Notifications(_Resource):
             "PUT", f"/api/messaging/notifications/{_segment(notification_id)}/read",
             statuses=(204,),
         )
+
+    def list(
+        self,
+        *,
+        page: str | int | None = None,
+        unread_only: bool | None = None,
+        channel: str | None = None,
+    ) -> list[models.NotificationItem]:
+        """分页读取自己的通知。GET /api/messaging/notifications（notice）。"""
+        return cast(list[models.NotificationItem], self._client._request(
+            "GET", "/api/messaging/notifications",
+            query={"page": page, "unreadOnly": unread_only, "channel": channel},
+            array=True,
+        ))
 
 
 class Profile(_Resource):
@@ -1206,6 +1268,12 @@ class Skins(_Resource):
 
 class Wallet(_Resource):
 
+    def read_balance(self) -> models.FruitBalance:
+        """查询自己的果果余额。GET /api/fruit/balance（fruit）。"""
+        return cast(models.FruitBalance, self._client._request(
+            "GET", "/api/fruit/balance",
+        ))
+
     def cultivate(self) -> models.DailyCultivationResult:
         """完成今日耕种。POST /api/fruit/cultivation（fruit）。"""
         return cast(models.DailyCultivationResult, self._client._request(
@@ -1220,11 +1288,12 @@ class Wallet(_Resource):
         direction: str | None = None,
         after: str | None = None,
         snapshot: str | None = None,
+        take: str | int | None = None,
     ) -> models.FruitStatement:
         """按日期和收支查询自己的账单。GET /api/fruit/statement（fruit）。"""
         return cast(models.FruitStatement, self._client._request(
             "GET", "/api/fruit/statement",
-            query={"start": start, "end": end, "direction": direction, "after": after, "snapshot": snapshot},
+            query={"start": start, "end": end, "direction": direction, "after": after, "snapshot": snapshot, "take": take},
         ))
 
     def iter_statement(self, *, start: str, end: str,

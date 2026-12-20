@@ -84,7 +84,11 @@ public sealed partial class HolaClient : IDisposable
     /// <param name="token">个人 API 令牌原文，省略 Bearer 前缀。</param>
     /// <param name="timeout">单次请求超时，默认 100 秒。长时间签到可使用更长时限或 Timeout.InfiniteTimeSpan。</param>
     public HolaClient(string baseUrl, string token, TimeSpan? timeout = null)
+        : this(baseUrl, token, timeout, 0) { }
+
+    internal HolaClient(string baseUrl, string token, TimeSpan? timeout, int maxReadRetries)
     {
+        MaxReadRetries = maxReadRetries;
         var root = SiteRoot(baseUrl);
         if (string.IsNullOrEmpty(token) || token.Any(c => !char.IsAsciiLetterOrDigit(c) && !"-._~+/=".Contains(c)))
             throw new ArgumentException("请传入个人 API 令牌原文。", nameof(token));
