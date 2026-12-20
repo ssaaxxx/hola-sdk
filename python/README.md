@@ -35,6 +35,8 @@ python -m pip install .
 
 在开发者中心创建具有果果账户读取权限的个人 API 令牌。示例从环境变量读取站点地址 `HOLA_BASE_URL` 和令牌原文 `HOLA_API_TOKEN`。请勿将令牌写入源码或日志。
 
+下面的余额简查需要站点支持 `GET /api/fruit/balance`。若站点仍只提供旧版钱包接口，请在示例中改用 `app.api.wallet.get_balance()`。
+
 ```python
 import os
 from hola_sdk import HolaApiError, HolaApp, HolaTransportError
@@ -91,7 +93,7 @@ with app:
 
 从 `hola_sdk` 导入 `TextContent`、`ImageContent`、`StickerContent`、`RichImageContent`、`FileContent`、`PollContent`、`PatContent` 或 `UnknownContent`，用 `isinstance` 区分内容类型。图片和收藏表情都继承 `MediaContent`。未识别的卡片保留 `kind`、`version` 和原始 `data`。资源方法返回的消息字典也可交给 `hola_sdk.parse_content` 解析。
 
-**需要恢复的发送先保存请求。** `draft = chat.prepare_send("你好")` 仅在本机分配操作编号。先把 `draft.export_json()` 保存到业务系统，再调用 `draft.submit()`。导出内容包含正文、引用编号、操作编号和会话范围，请按站点与账号妥善保存。重启后重新打开会话，用 `chat.restore_send(saved_json)` 恢复，核对后再提交。站点、账号、会话或入群身份不匹配时会拒绝恢复。
+**需要恢复的发送先保存请求。** `draft = chat.prepare_send("你好")` 仅在本机分配操作编号。先把 `draft.export_json()` 保存到业务系统，再调用 `draft.submit()`。导出内容包含正文、引用编号、操作编号和会话范围，请按站点与账号妥善保存。重启后重新打开会话，用 `chat.restore_send(saved_json)` 恢复，核对后再提交。站点、账号、会话或入群身份不匹配时会拒绝恢复。跨语言恢复时请使用相同的站点地址。只忽略末尾的 `/`，主机名大小写、端口和部署路径都应保持原样。
 
 发送、转发和农场操作可显式传 `operation_id`。每次省略编号的调用都会分配新编号。遇到 `HolaError`，先查看 `exc.operation_id`。图片和文件可另传 `upload_operation_id`，上传成功后通过 `on_uploaded` 立即保存回执。发送失败时可读取 `exc.upload_operation_id`、`exc.media_id`，按原编号和回执续发。重要操作在调用前保存编号与参数，避免进程退出时无法恢复。
 

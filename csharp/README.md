@@ -36,6 +36,8 @@ dotnet add MyApp.csproj reference ../hola-sdk-release/csharp/Hola.Sdk/Hola.Sdk.c
 
 在开发者中心创建个人 API 令牌，仅授予所用模块的权限。例如，查询余额需要 `fruit`，创建和查询收款订单需要 `collections`。将站点根地址和令牌原文通过环境变量或密钥服务提供给应用。避免将令牌放入分发给用户的客户端、源码或日志。
 
+下面的余额简查需要站点支持 `GET /api/fruit/balance`。若站点仍只提供旧版钱包接口，请在示例中改用 `await client.Wallet.GetBalanceAsync(deadline.Token)`。
+
 ```csharp
 using Hola.Sdk;
 
@@ -93,7 +95,7 @@ await foreach (var message in chat.HistoryAsync(limit: 20))
 - `message.ReplyAsync("收到")` 引用回复，`message.ReactAsync("👍")` 添加回应，`message.ForwardAsync(otherChat)` 转发到同一客户端打开的会话，`message.RecallAsync()` 撤回本人消息。转发媒体复用原文件。图文保留段落顺序，未知卡片通过 `UnknownContent` 保留类型、版本和数据。单接口返回的 `MessageItem` 同样可调用 `ParseContent()`。
 - 可用 `await chat.SendImageAsync("photo.jpg", caption: "收获")` 和 `await chat.SendFileAsync("report.pdf")` 发送本地文件。用 `onUploaded` 保存回执，已上传后可用下文的单接口续发。出错时，可用异常上的 `GetOperationId()`、`GetUploadOperationId()` 和 `GetUploadedMediaId()` 核对编号。未确认上传成功时媒体编号为空。
 
-每次省略 `operationId` 都会创建新操作。需跨进程恢复文字消息时，用 `var draft = chat.PrepareSend("周末见")` 生成一次请求，将 `draft.ExportJson()` 返回的完整内容按站点和账号安全保存，落盘后再用 `await draft.SubmitAsync()` 提交。导出内容含正文，不含令牌。结果不明时保留原记录，核对后可在同一账号下用 `await chat.RestoreSend(savedJson).SubmitAsync()` 原样续发。站点、账号、会话或入群序号不符时会拒绝恢复。
+每次省略 `operationId` 都会创建新操作。需跨进程恢复文字消息时，用 `var draft = chat.PrepareSend("周末见")` 生成一次请求，将 `draft.ExportJson()` 返回的完整内容按站点和账号安全保存，落盘后再用 `await draft.SubmitAsync()` 提交。导出内容含正文，不含令牌。结果不明时保留原记录，核对后可在同一账号下用 `await chat.RestoreSend(savedJson).SubmitAsync()` 原样续发。站点、账号、会话或入群序号不符时会拒绝恢复。跨语言恢复时请使用相同的站点地址。只忽略末尾的 `/`，主机名大小写、端口和部署路径都应保持原样。
 
 ### 按需读取农场和库存
 

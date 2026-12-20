@@ -78,6 +78,8 @@ public sealed partial class HolaClient : IDisposable
     }
 
     internal Uri BaseAddress => http.BaseAddress!;
+    // Match Python's draft identity without letting Uri rewrite host case or explicit ports.
+    internal string DraftSite { get; }
 
     /// <summary>创建个人令牌客户端，保留站点地址中的反向代理路径前缀。</summary>
     /// <param name="baseUrl">必须显式指定 HTTPS 站点根地址。本机回环地址允许 HTTP。</param>
@@ -90,6 +92,7 @@ public sealed partial class HolaClient : IDisposable
     {
         MaxReadRetries = maxReadRetries;
         var root = SiteRoot(baseUrl);
+        DraftSite = baseUrl.TrimEnd('/');
         if (string.IsNullOrEmpty(token) || token.Any(c => !char.IsAsciiLetterOrDigit(c) && !"-._~+/=".Contains(c)))
             throw new ArgumentException("请传入个人 API 令牌原文。", nameof(token));
         this.token = token;

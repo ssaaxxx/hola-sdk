@@ -214,7 +214,7 @@ public sealed class Chat
         var id = operationId ?? Guid.NewGuid().ToString("N");
         MessagesClient.ValidateTarget(Id, id, replyToMessageId, ExpectedJoin);
         ValidateText(text);
-        return new PreparedSend(this, new SendDraft(Client.BaseAddress.AbsoluteUri.TrimEnd('/'), ViewerId, Id,
+        return new PreparedSend(this, new SendDraft(Client.DraftSite, ViewerId, Id,
             JoinedSequence, text, id, replyToMessageId));
     }
 
@@ -222,7 +222,7 @@ public sealed class Chat
     public PreparedSend RestoreSend(string json)
     {
         var draft = JsonSerializer.Deserialize(json, DraftJson.Default.SendDraft);
-        if (draft is null || draft.Site != Client.BaseAddress.AbsoluteUri.TrimEnd('/') ||
+        if (draft is null || draft.Site != Client.DraftSite ||
             draft.ViewerId != ViewerId || draft.ConversationId != Id || draft.JoinedSequence != JoinedSequence ||
             draft.OperationId is null)
             throw new InvalidDataException("草稿与当前会话不符或缺少原操作编号。");
