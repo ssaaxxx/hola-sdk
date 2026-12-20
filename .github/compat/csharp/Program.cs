@@ -179,10 +179,14 @@ internal static class Contract
 
     private static string Annotated(NullabilityInfo info)
     {
+        // For ref/out (including record Deconstruct), nullability describes the
+        // element's generic arguments while Type is still the by-ref wrapper.
+        var type = info.Type.IsByRef ? info.Type.GetElementType()! : info.Type;
         string nested = info.ElementType != null ? Annotated(info.ElementType) + "[]" :
             info.GenericTypeArguments.Length > 0
-                ? info.Type.GetGenericTypeDefinition() + "<" + string.Join(", ", info.GenericTypeArguments.Select(Annotated)) + ">"
-                : info.Type.ToString();
+                ? type.GetGenericTypeDefinition() + "<" + string.Join(", ", info.GenericTypeArguments.Select(Annotated)) + ">"
+                : type.ToString();
+        if (info.Type.IsByRef) nested += "&";
         return nested + (info.ReadState switch { NullabilityState.Nullable => "?", NullabilityState.Unknown => "~", _ => "" }) +
             (info.ReadState == info.WriteState ? "" : $"[{info.WriteState}]");
     }
