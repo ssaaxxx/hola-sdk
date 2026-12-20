@@ -42,10 +42,14 @@ def sources(ref, dest):
 
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path != "/site/api/messaging/unread" or self.headers.get("Authorization") != "Bearer fixture":
+        responses = {
+            "/site/api/messaging/unread": b'{"unread":"8"}',
+            "/site/api/fruit/balance": b'{"balance":42}',
+        }
+        if self.path not in responses or self.headers.get("Authorization") != "Bearer fixture":
             self.send_error(400)
             return
-        data = b'{"unread":"8"}'
+        data = responses[self.path]
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -68,8 +72,10 @@ def installed_test(work, packages, version, dll):
       <ItemGroup><PackageReference Include="Hola.Sdk" Version="[{version}]" /></ItemGroup>
     </Project>""", encoding="utf-8")
     (app / "Program.cs").write_text("""
-using var client = new Hola.Sdk.HolaClient(args[0], "fixture");
+using var app = new Hola.Sdk.HolaApp(args[0], "fixture");
+var client = app.Api;
 if (await client.Conversations.GetUnreadCountAsync() != 8) throw new System.Exception("Unexpected count");
+if (await app.Wallet.BalanceAsync() != 42) throw new System.Exception("Unexpected balance");
 System.Console.WriteLine(Hola.Sdk.HolaClient.ApiVersion);
 """, encoding="utf-8")
     # Force a new package cache so an earlier package with this version cannot mask a bad build.
@@ -92,11 +98,17 @@ import asyncio, sys, pathlib
 sys.path.insert(0, sys.argv[1])
 import hola_sdk
 assert pathlib.Path(hola_sdk.__file__).resolve().is_relative_to(sys.argv[1])
-with hola_sdk.HolaClient(sys.argv[2], "fixture") as client:
+with hola_sdk.HolaApp(sys.argv[2], "fixture") as app:
+    client = app.api
+    assert isinstance(client, hola_sdk.HolaClient)
     assert client.conversations.get_unread_count() == 8
+    assert app.wallet.balance() == 42
 async def probe():
-    async with hola_sdk.AsyncHolaClient(sys.argv[2], "fixture") as client:
+    async with hola_sdk.AsyncHolaApp(sys.argv[2], "fixture") as app:
+        client = app.api
+        assert isinstance(client, hola_sdk.AsyncHolaClient)
         assert await client.conversations.get_unread_count() == 8
+        assert await app.wallet.balance() == 42
 asyncio.run(probe())
 print(hola_sdk.API_VERSION)
 """, installed, url, cwd=work)

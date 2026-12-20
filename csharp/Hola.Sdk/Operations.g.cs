@@ -186,6 +186,13 @@ public sealed partial class CollectionsClient
     private readonly HolaClient client;
     internal CollectionsClient(HolaClient client) => this.client = client;
 
+    /// <summary>批量核对收款订单</summary>
+    /// <remarks>GET /api/fruit/collections/orders · collections</remarks>
+    /// <param name="orderNos">1 至 20 个互不重复的商户订单号，英文逗号分隔。每个订单号为 1 至 64 位 ASCII 字母、数字、下划线或短横线，区分大小写，不去空白。</param>
+    /// <param name="cancellationToken">取消等待本次请求。</param>
+    public Task<CollectionOrderView[]> GetOrdersAsync(string orderNos, CancellationToken cancellationToken = default) =>
+        client.ReadAsync<CollectionOrderView[]>(HttpMethod.Get, "api/fruit/collections/orders" + Query(("orderNos", orderNos ?? throw new ArgumentNullException(nameof(orderNos)))), cancellationToken);
+
     /// <summary>创建单次果果收款码</summary>
     /// <remarks>POST /api/fruit/collections/orders · collections</remarks>
     /// <param name="orderNo">开发者自定订单号，1～64 位 ASCII 字母、数字、下划线或短横线，区分大小写，不去空白。每个收款账号独立去重，同号重试须保持金额及去除首尾空白后的用途一致。</param>
@@ -208,6 +215,14 @@ public sealed partial class ConversationsClient
 {
     private readonly HolaClient client;
     internal ConversationsClient(HolaClient client) => this.client = client;
+
+    /// <summary>分页读取会话摘要</summary>
+    /// <remarks>GET /api/messaging/conversations · chat</remarks>
+    /// <param name="take">要返回的会话数，默认为 50，限制在 1 至 200 之间。</param>
+    /// <param name="skip">跳过的会话数，默认为 0，负数按 0 处理。</param>
+    /// <param name="cancellationToken">取消等待本次请求。</param>
+    public Task<MessagingInboxConversationsItem[]> ListAsync(int? take = null, int? skip = null, CancellationToken cancellationToken = default) =>
+        client.ReadAsync<MessagingInboxConversationsItem[]>(HttpMethod.Get, "api/messaging/conversations" + Query(("take", take), ("skip", skip)), cancellationToken);
 
     /// <summary>读取可见聊天窗口</summary>
     /// <remarks>GET /api/messaging/conversations/{id} · chat</remarks>
@@ -252,6 +267,13 @@ public sealed partial class ConversationsClient
     public Task MarkReadAsync(string conversationId, long sequence, bool? includeMentions = null, CancellationToken cancellationToken = default) =>
         client.NoContentAsync(HttpMethod.Put, $"api/messaging/conversations/{Segment(conversationId)}/read", cancellationToken, JsonBody(new ReadConversationBody { Sequence = sequence, IncludeMentions = includeMentions }));
 
+    /// <summary>读取当前会话身份</summary>
+    /// <remarks>GET /api/messaging/conversations/{id}/summary · chat</remarks>
+    /// <param name="conversationId">目标会话的 ID，取自会话列表或创建会话的结果。</param>
+    /// <param name="cancellationToken">取消等待本次请求。</param>
+    public Task<ConversationIdentity> GetSummaryAsync(string conversationId, CancellationToken cancellationToken = default) =>
+        client.ReadAsync<ConversationIdentity>(HttpMethod.Get, $"api/messaging/conversations/{Segment(conversationId)}/summary", cancellationToken);
+
     /// <summary>发起私聊</summary>
     /// <remarks>POST /api/messaging/direct-conversations · chat</remarks>
     /// <param name="otherId">私聊另一方的站内用户 ID。</param>
@@ -278,6 +300,13 @@ public sealed partial class ConversationsClient
     /// <param name="cancellationToken">取消等待本次请求。</param>
     public Task<MessageUser[]> ListUsersAsync(string? search = null, CancellationToken cancellationToken = default) =>
         client.ReadAsync<MessageUser[]>(HttpMethod.Get, "api/messaging/users" + Query(("search", search)), cancellationToken);
+
+    /// <summary>按完整账号名查找聊天对象</summary>
+    /// <remarks>GET /api/messaging/users/by-name · chat</remarks>
+    /// <param name="userName">完整登录名，区分大小写，不含首尾空格，不按昵称匹配。</param>
+    /// <param name="cancellationToken">取消等待本次请求。</param>
+    public Task<MessageUser> FindUserAsync(string userName, CancellationToken cancellationToken = default) =>
+        client.ReadAsync<MessageUser>(HttpMethod.Get, "api/messaging/users/by-name" + Query(("userName", userName ?? throw new ArgumentNullException(nameof(userName)))), cancellationToken);
 }
 
 /// <summary>通过 HolaClient.Drawing 调用。</summary>
@@ -621,6 +650,14 @@ public sealed partial class MessagesClient
     public Task SendCardAsync(string conversationId, SendCardRequest request, CancellationToken cancellationToken = default) =>
         client.NoContentAsync(HttpMethod.Post, $"api/messaging/conversations/{Segment(conversationId)}/cards", cancellationToken, JsonBody(request));
 
+    /// <summary>发送单条媒体或转发文字并取得回执</summary>
+    /// <remarks>POST /api/messaging/conversations/{id}/deliveries · chat</remarks>
+    /// <param name="conversationId">目标会话的 ID，取自会话列表或创建会话的结果。</param>
+    /// <param name="request">本次操作的请求参数。</param>
+    /// <param name="cancellationToken">取消等待本次请求。</param>
+    public Task<ChatReceipt> DeliverAsync(string conversationId, DeliverMessageRequest request, CancellationToken cancellationToken = default) =>
+        client.ReadAsync<ChatReceipt>(HttpMethod.Post, $"api/messaging/conversations/{Segment(conversationId)}/deliveries", cancellationToken, JsonBody(request));
+
     /// <summary>合并转发聊天记录</summary>
     /// <remarks>POST /api/messaging/conversations/{id}/forward-bundles · chat</remarks>
     /// <param name="conversationId">目标会话的 ID，取自会话列表或创建会话的结果。</param>
@@ -731,6 +768,16 @@ public sealed partial class MessagesClient
     /// <param name="cancellationToken">取消等待本次请求。</param>
     public Task<MessageRecall[]> GetRecallsAsync(string conversationId, long? after = null, CancellationToken cancellationToken = default) =>
         client.ReadAsync<MessageRecall[]>(HttpMethod.Get, $"api/messaging/conversations/{Segment(conversationId)}/recalls" + Query(("after", after)), cancellationToken);
+
+    /// <summary>分页读取会话消息</summary>
+    /// <remarks>GET /api/messaging/conversations/{id}/timeline · chat</remarks>
+    /// <param name="conversationId">目标会话的 ID，取自会话列表或创建会话的结果。</param>
+    /// <param name="before">读取指定序号之前的消息，不含该条。不能与 after 同传。</param>
+    /// <param name="after">读取指定序号之后的消息，不含该条。两个游标都省略时读取最新窗口。</param>
+    /// <param name="take">最多返回的消息数，默认 40，取 1 至 160。</param>
+    /// <param name="cancellationToken">取消等待本次请求。</param>
+    public Task<ConversationTimeline> GetTimelineAsync(string conversationId, long? before = null, long? after = null, int? take = null, CancellationToken cancellationToken = default) =>
+        client.ReadAsync<ConversationTimeline>(HttpMethod.Get, $"api/messaging/conversations/{Segment(conversationId)}/timeline" + Query(("before", before), ("after", after), ("take", take)), cancellationToken);
 
     /// <summary>举报可见聊天消息</summary>
     /// <remarks>POST /api/messaging/messages/{id}/reports · chat</remarks>
@@ -911,6 +958,11 @@ public sealed partial class WalletClient
     private readonly HolaClient client;
     internal WalletClient(HolaClient client) => this.client = client;
 
+    /// <summary>查询自己的果果余额</summary>
+    /// <remarks>GET /api/fruit/balance · fruit</remarks>
+    public Task<FruitBalance> ReadBalanceAsync(CancellationToken cancellationToken = default) =>
+        client.ReadAsync<FruitBalance>(HttpMethod.Get, "api/fruit/balance", cancellationToken);
+
     /// <summary>完成今日耕种</summary>
     /// <remarks>POST /api/fruit/cultivation · fruit</remarks>
     public Task<DailyCultivationResult> CultivateAsync(CancellationToken cancellationToken = default) =>
@@ -923,9 +975,10 @@ public sealed partial class WalletClient
     /// <param name="direction">筛选明细的收支方向。all 查全部，income 只查收入，expense 只查支出。收支合计仍覆盖整个日期范围。</param>
     /// <param name="after">翻页游标。第一页省略，下一页原样传入上次响应的 nextCursor，日期和收支方向保持不变。nextCursor 为空时已到末页。</param>
     /// <param name="snapshot">翻页时同时传入第一页的 snapshot 字符串，让明细和合计保持在同一次查询的入账范围内。刷新时和 after 一并省略。</param>
+    /// <param name="take">每页流水条数，取 1 至 100，默认 20。翻页时保留同一账单快照。</param>
     /// <param name="cancellationToken">取消等待本次请求。</param>
-    public Task<FruitStatement> GetStatementAsync(DateOnly start, DateOnly end, string? direction = null, string? after = null, string? snapshot = null, CancellationToken cancellationToken = default) =>
-        client.ReadAsync<FruitStatement>(HttpMethod.Get, "api/fruit/statement" + Query(("start", start), ("end", end), ("direction", direction), ("after", after), ("snapshot", snapshot)), cancellationToken);
+    public Task<FruitStatement> GetStatementPageAsync(DateOnly start, DateOnly end, string? direction = null, string? after = null, string? snapshot = null, int? take = null, CancellationToken cancellationToken = default) =>
+        client.ReadAsync<FruitStatement>(HttpMethod.Get, "api/fruit/statement" + Query(("start", start), ("end", end), ("direction", direction), ("after", after), ("snapshot", snapshot), ("take", take)), cancellationToken);
 
     /// <summary>读取自己的果实账户首页</summary>
     /// <remarks>GET /api/fruit/wallet · fruit</remarks>

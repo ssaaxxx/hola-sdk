@@ -1037,6 +1037,10 @@ public sealed class ConversationDetail
     /// <summary>当前消息窗口前面是否还有历史消息。</summary>
     [JsonPropertyName("hasOlder")]
     public required bool HasOlder { get; init; }
+    /// <summary>当前读取会话的账号编号，供客户端核对待发操作归属。</summary>
+    [JsonPropertyName("viewerId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ViewerId { get; init; }
     /// <summary>当前账号是否置顶该会话。</summary>
     [JsonPropertyName("pinned")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -1108,12 +1112,46 @@ internal sealed class ConversationFlagBody
     public required bool Enabled { get; init; }
 }
 
+/// <summary>ConversationIdentity</summary>
+public sealed class ConversationIdentity
+{
+    /// <summary>会话编号。</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    /// <summary>私聊或群聊的类型标识。 0=Direct；1=Group</summary>
+    [JsonPropertyName("kind")]
+    public required ConversationKind Kind { get; init; }
+    /// <summary>私聊对象的显示名或群聊名称。</summary>
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    /// <summary>当前读取者的账号编号。</summary>
+    [JsonPropertyName("viewerId")]
+    public required string ViewerId { get; init; }
+    /// <summary>当前成员本次加入的起始序号。群聊发送时原样传入 expectedJoinedSequence。</summary>
+    [JsonPropertyName("joinedSequence")]
+    public required long JoinedSequence { get; init; }
+}
+
 /// <summary>ConversationReference</summary>
 public sealed class ConversationReference
 {
     /// <summary>可访问的会话标识。请使用该值读取会话详情。</summary>
     [JsonPropertyName("conversationId")]
     public required string ConversationId { get; init; }
+}
+
+/// <summary>ConversationTimeline</summary>
+public sealed class ConversationTimeline
+{
+    /// <summary>本人本次加入的消息序号，跨页核对成员身份使用。</summary>
+    [JsonPropertyName("joinedSequence")]
+    public required long JoinedSequence { get; init; }
+    /// <summary>按序号升序排列的本页消息，空页返回空数组。</summary>
+    [JsonPropertyName("messages")]
+    public required MessageItem[] Messages { get; init; }
+    /// <summary>有 after 时表示还有更新的消息，其余情况表示还有更早的消息。</summary>
+    [JsonPropertyName("hasMore")]
+    public required bool HasMore { get; init; }
 }
 
 /// <summary>CreateDrawingRoomRequest</summary>
@@ -1178,6 +1216,19 @@ public sealed class DailyCultivationResult
     [JsonPropertyName("reward")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Reward { get; init; }
+}
+
+/// <summary>DeliverMessageRequest</summary>
+public sealed class DeliverMessageRequest
+{
+    /// <summary>图片、表情或文件卡片，不可附加 note。与 forward 二选一。</summary>
+    [JsonPropertyName("card")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SendCardRequest? Card { get; init; }
+    /// <summary>转发单条文字消息，不可附加 note。与 card 二选一。</summary>
+    [JsonPropertyName("forward")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ForwardMessageRequest? Forward { get; init; }
 }
 
 /// <summary>DrawingCanvasChange</summary>
@@ -4469,6 +4520,14 @@ public sealed class ForwardMessageRequest
     public required string OperationId { get; init; }
 }
 
+/// <summary>FruitBalance</summary>
+public sealed class FruitBalance
+{
+    /// <summary>当前账号可用的果果余额。</summary>
+    [JsonPropertyName("balance")]
+    public required long Balance { get; init; }
+}
+
 /// <summary>FruitStatement</summary>
 public sealed class FruitStatement
 {
@@ -4826,7 +4885,7 @@ public sealed class MessageItemCard
     /// <summary>卡片内容的格式版本。</summary>
     [JsonPropertyName("version")]
     public required long Version { get; init; }
-    /// <summary>按 kind 和 version 解读的卡片快照。image 和 sticker 第 1 版包含 mediaId、width、height 和 expiresAt（本条消息取图截止时间）。第 1 版 image 可包含原消息配文 caption。第 2 版 image 的 parts 数组按顺序存放文字段（text）和图片段（mediaId、width、height、expiresAt），body 以 [图片] 标记每张图片。group.pat 第 1 版包含 targetUserId 和拍一拍时的目标显示名 targetName。私聊使用账号显示名，群聊优先使用群昵称。chat.forward-bundle 第 1 版的 items 为只读记录，只展示文字和卡片摘要，不执行原卡片操作。</summary>
+    /// <summary>按 kind 和 version 解读的卡片快照。image 和 sticker 第 1 版包含 mediaId、width、height 和 expiresAt（本条消息取图截止时间）。第 1 版 image 可包含原消息配文 caption。第 2 版 image 的 parts 数组按顺序存放文字段（text）和图片段（mediaId、width、height、expiresAt），body 以 [图片] 标记每张图片。group.pat 第 1 版包含 targetUserId 和发送时的目标显示名 targetName。新消息还包含当时的后缀 suffix 和特效 effect，旧快照可缺省这两个字段。私聊使用账号显示名，群聊优先使用群昵称。chat.forward-bundle 第 1 版的 items 为只读记录，只展示文字和卡片摘要，不执行原卡片操作。</summary>
     [JsonPropertyName("data")]
     public required JsonElement Data { get; init; }
 }
@@ -4977,6 +5036,10 @@ public sealed class MessagingInboxConversationsItem
     /// <summary>会话是否已关闭。</summary>
     [JsonPropertyName("closed")]
     public required bool Closed { get; init; }
+    /// <summary>读取列表的账号编号。缺少此字段时，请重新读取会话身份再恢复草稿。</summary>
+    [JsonPropertyName("viewerId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ViewerId { get; init; }
     /// <summary>当前成员这次加入时的起始序号。变化后丢弃之前的会话窗口。旧版站点可能不返回。</summary>
     [JsonPropertyName("joinedSequence")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -5767,7 +5830,7 @@ public sealed class ScratchTicketSummary
 /// <summary>SendCardRequest</summary>
 public sealed class SendCardRequest
 {
-    /// <summary>消息卡片类型，如 image 图片、sticker 收藏表情、group.pat 拍一拍、group.poll 群投票。chat.forward-bundle 只能通过合并转发接口生成。</summary>
+    /// <summary>消息卡片类型，如 image 图片、sticker 收藏表情、group.pat 戳一戳、group.poll 群投票。chat.forward-bundle 只能通过合并转发接口生成。</summary>
     [JsonPropertyName("kind")]
     public required string Kind { get; init; }
     /// <summary>与类型对应的 JSON 对象。发送刚上传的 image 时传 mediaId，可附带 caption（去除首尾空白后 1～2000 个字符）。图文混排的 image 只传 parts 数组，每段只含 text 或 mediaId。按显示顺序放入 1～9 个图片段和可选文字，文字段非空且不能相邻，合计最多 2000 个 UTF-16 码元。发送本人收藏的 sticker 只传 mediaId。用 image 转发整条第 2 版图文只传 sourceMessageId，转发单张图片或表情同时传 mediaId 和 sourceMessageId。两项 ID 均为非全零的 32 位小写十六进制，不带连字符或空白。sticker 不支持 sourceMessageId。group.pat 仅传字符串 targetUserId，按原大小写填写私聊对方或当前群内另一成员的 userId（1～450 个字符）。</summary>
@@ -6141,12 +6204,16 @@ public sealed class UserProfileView
 [JsonSerializable(typeof(CheckInResult))]
 [JsonSerializable(typeof(CollectionOrderRequest))]
 [JsonSerializable(typeof(CollectionOrderView))]
+[JsonSerializable(typeof(CollectionOrderView[]))]
 [JsonSerializable(typeof(CollectionResult))]
 [JsonSerializable(typeof(ConversationDetail))]
 [JsonSerializable(typeof(ConversationFlagBody))]
+[JsonSerializable(typeof(ConversationIdentity))]
 [JsonSerializable(typeof(ConversationReference))]
+[JsonSerializable(typeof(ConversationTimeline))]
 [JsonSerializable(typeof(CreateDrawingRoomRequest))]
 [JsonSerializable(typeof(DailyCultivationResult))]
+[JsonSerializable(typeof(DeliverMessageRequest))]
 [JsonSerializable(typeof(DrawingCanvasChange))]
 [JsonSerializable(typeof(DrawingCanvasView))]
 [JsonSerializable(typeof(DrawingCommand))]
@@ -6175,6 +6242,7 @@ public sealed class UserProfileView
 [JsonSerializable(typeof(FishingResult))]
 [JsonSerializable(typeof(ForwardBundleRequest))]
 [JsonSerializable(typeof(ForwardMessageRequest))]
+[JsonSerializable(typeof(FruitBalance))]
 [JsonSerializable(typeof(FruitStatement))]
 [JsonSerializable(typeof(FruitWallet))]
 [JsonSerializable(typeof(GroupActionRequest))]
@@ -6185,9 +6253,11 @@ public sealed class UserProfileView
 [JsonSerializable(typeof(MessageItem))]
 [JsonSerializable(typeof(MessageItem[]))]
 [JsonSerializable(typeof(MessageRecall[]))]
+[JsonSerializable(typeof(MessageUser))]
 [JsonSerializable(typeof(MessageUser[]))]
 [JsonSerializable(typeof(MessagingCreateGroupRequest))]
 [JsonSerializable(typeof(MessagingInbox))]
+[JsonSerializable(typeof(MessagingInboxConversationsItem[]))]
 [JsonSerializable(typeof(MessagingStartDirectRequest))]
 [JsonSerializable(typeof(MessagingUnreadCount))]
 [JsonSerializable(typeof(NotificationChannelDeliveryBody))]

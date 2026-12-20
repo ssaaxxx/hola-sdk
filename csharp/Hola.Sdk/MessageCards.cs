@@ -25,10 +25,10 @@ internal partial class CardJson : JsonSerializerContext { }
 
 public sealed partial class MessagesClient
 {
-    private const int TextLimit = 2000;
+    internal const int TextLimit = 2000;
     private const int ImageLimit = 9;
 
-    private static string Id(string value)
+    internal static string Id(string value)
     {
         if (value is not { Length: 32 } || !value.All(char.IsAsciiHexDigitLower) || value.All(c => c == '0'))
             throw new ArgumentException("操作编号、媒体 ID 和来源消息 ID 须为非全零的 32 位小写十六进制。");
@@ -36,7 +36,7 @@ public sealed partial class MessagesClient
     }
 
     // Validate the destination and operation before consuming the upload quota.
-    private static void ValidateTarget(string conversationId, string operationId, string? reply, long? joined)
+    internal static void ValidateTarget(string conversationId, string operationId, string? reply, long? joined)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
         HolaClient.Segment(conversationId);
@@ -53,17 +53,21 @@ public sealed partial class MessagesClient
     }
 
     private Task CardAsync(string conversationId, string operationId, string? reply, long? joined,
-        string kind, JsonObject data, CancellationToken ct)
+        string kind, JsonObject data, CancellationToken ct) =>
+        SendCardAsync(conversationId, Card(conversationId, operationId, reply, joined, kind, data), ct);
+
+    internal static SendCardRequest Card(string conversationId, string operationId, string? reply, long? joined,
+        string kind, JsonObject data)
     {
         ValidateTarget(conversationId, operationId, reply, joined);
-        return SendCardAsync(conversationId, new()
+        return new()
         {
             Kind = kind,
             Data = JsonSerializer.SerializeToElement(data, CardJson.Default.JsonObject),
             OperationId = operationId,
             ReplyToMessageId = reply,
             ExpectedJoinedSequence = joined
-        }, ct);
+        };
     }
 
     /// <summary>上传本地图片并发送。可用 onUploaded 保存回执，后续发送失败时用 SendUploadedImageAsync 续发。</summary>
@@ -73,8 +77,20 @@ public sealed partial class MessagesClient
         CancellationToken cancellationToken = default)
     {
         ValidateTarget(conversationId, operationId, replyToMessageId, expectedJoinedSequence);
+        var image = await UploadImageAsync(file, uploadOperationId ?? operationId, caption, progress, cancellationToken)
+            .ConfigureAwait(false);
+        onUploaded?.Invoke(image);
+        cancellationToken.ThrowIfCancellationRequested();
+        await SendUploadedImageAsync(conversationId, image.MediaId, operationId, caption, replyToMessageId,
+            expectedJoinedSequence, cancellationToken).ConfigureAwait(false);
+        return image;
+    }
+
+    internal async Task<ChatMediaItem> UploadImageAsync(string file, string uploadId, string? caption,
+        IProgress<long>? progress, CancellationToken cancellationToken)
+    {
         ValidateCaption(caption);
-        var uploadId = Id(uploadOperationId ?? operationId);
+        Id(uploadId);
         ArgumentException.ThrowIfNullOrWhiteSpace(file);
         var mime = Path.GetExtension(file).ToLowerInvariant() switch
         {
@@ -92,10 +108,6 @@ public sealed partial class MessagesClient
                 .ConfigureAwait(false);
         }
         ValidateReceipt(image.MediaId);
-        onUploaded?.Invoke(image);
-        cancellationToken.ThrowIfCancellationRequested();
-        await SendUploadedImageAsync(conversationId, image.MediaId, operationId, caption, replyToMessageId,
-            expectedJoinedSequence, cancellationToken).ConfigureAwait(false);
         return image;
     }
 
@@ -105,7 +117,19 @@ public sealed partial class MessagesClient
         string? replyToMessageId = null, long? expectedJoinedSequence = null, CancellationToken cancellationToken = default)
     {
         ValidateTarget(conversationId, operationId, replyToMessageId, expectedJoinedSequence);
-        var uploadId = Id(uploadOperationId ?? operationId);
+        var uploadId = uploadOperationId ?? operationId;
+        var item = await UploadFileAsync(file, uploadId, progress, cancellationToken).ConfigureAwait(false);
+        onUploaded?.Invoke(item);
+        cancellationToken.ThrowIfCancellationRequested();
+        await SendUploadedFileAsync(conversationId, item.MediaId, uploadId, operationId, replyToMessageId,
+            expectedJoinedSequence, cancellationToken).ConfigureAwait(false);
+        return item;
+    }
+
+    internal async Task<ChatFileItem> UploadFileAsync(string file, string uploadId, IProgress<long>? progress,
+        CancellationToken cancellationToken)
+    {
+        Id(uploadId);
         cancellationToken.ThrowIfCancellationRequested();
         ChatFileItem item;
         await using (var stream = OpenFile(file))
@@ -114,10 +138,6 @@ public sealed partial class MessagesClient
                 cancellationToken).ConfigureAwait(false);
         }
         ValidateReceipt(item.MediaId);
-        onUploaded?.Invoke(item);
-        cancellationToken.ThrowIfCancellationRequested();
-        await SendUploadedFileAsync(conversationId, item.MediaId, uploadId, operationId, replyToMessageId,
-            expectedJoinedSequence, cancellationToken).ConfigureAwait(false);
         return item;
     }
 
@@ -135,16 +155,25 @@ public sealed partial class MessagesClient
         string? replyToMessageId = null, long? expectedJoinedSequence = null, CancellationToken cancellationToken = default)
     {
         ValidateCaption(caption);
+        return CardAsync(conversationId, operationId, replyToMessageId, expectedJoinedSequence, "image",
+            ImageData(mediaId, caption), cancellationToken);
+    }
+
+    internal static JsonObject ImageData(string mediaId, string? caption)
+    {
         var data = new JsonObject { ["mediaId"] = Id(mediaId) };
         if (caption is not null) data["caption"] = caption;
-        return CardAsync(conversationId, operationId, replyToMessageId, expectedJoinedSequence, "image", data, cancellationToken);
+        return data;
     }
 
     /// <summary>按媒体 ID 和原上传编号发送文件，无需重传。</summary>
     public Task SendUploadedFileAsync(string conversationId, string mediaId, string uploadOperationId, string operationId,
         string? replyToMessageId = null, long? expectedJoinedSequence = null, CancellationToken cancellationToken = default) =>
         CardAsync(conversationId, operationId, replyToMessageId, expectedJoinedSequence, "file",
-            new() { ["mediaId"] = Id(mediaId), ["uploadOperationId"] = Id(uploadOperationId) }, cancellationToken);
+            FileData(mediaId, uploadOperationId), cancellationToken);
+
+    internal static JsonObject FileData(string mediaId, string uploadOperationId) =>
+        new() { ["mediaId"] = Id(mediaId), ["uploadOperationId"] = Id(uploadOperationId) };
 
     /// <summary>发送本人收藏的表情。</summary>
     public Task SendStickerAsync(string conversationId, string mediaId, string operationId, string? replyToMessageId = null,
@@ -210,14 +239,23 @@ public sealed partial class MessagesClient
     public Task ForwardImageAsync(string conversationId, string sourceMessageId, string operationId, string? mediaId = null,
         string? replyToMessageId = null, long? expectedJoinedSequence = null, CancellationToken cancellationToken = default)
     {
+        return CardAsync(conversationId, operationId, replyToMessageId, expectedJoinedSequence, "image",
+            ForwardImageData(sourceMessageId, mediaId), cancellationToken);
+    }
+
+    internal static JsonObject ForwardImageData(string sourceMessageId, string? mediaId)
+    {
         var data = new JsonObject { ["sourceMessageId"] = Id(sourceMessageId) };
         if (mediaId is not null) data["mediaId"] = Id(mediaId);
-        return CardAsync(conversationId, operationId, replyToMessageId, expectedJoinedSequence, "image", data, cancellationToken);
+        return data;
     }
 
     /// <summary>转发可见文件，复用原文件和到期时间。</summary>
     public Task ForwardFileAsync(string conversationId, string sourceMessageId, string operationId, string mediaId,
         string? replyToMessageId = null, long? expectedJoinedSequence = null, CancellationToken cancellationToken = default) =>
         CardAsync(conversationId, operationId, replyToMessageId, expectedJoinedSequence, "file",
-            new() { ["sourceMessageId"] = Id(sourceMessageId), ["mediaId"] = Id(mediaId) }, cancellationToken);
+            ForwardFileData(sourceMessageId, mediaId), cancellationToken);
+
+    internal static JsonObject ForwardFileData(string sourceMessageId, string mediaId) =>
+        new() { ["sourceMessageId"] = Id(sourceMessageId), ["mediaId"] = Id(mediaId) };
 }

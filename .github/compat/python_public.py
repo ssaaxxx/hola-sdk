@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+from dataclasses import fields, is_dataclass
 from functools import cached_property
 import importlib.util
 import inspect
@@ -23,9 +24,11 @@ def load(root: Path, alias: str) -> dict[str, object]:
     sys.modules[alias] = module
     spec.loader.exec_module(module)
     exports = {f"hola_sdk.{name}": getattr(module, name) for name in module.__all__}
-    for part in ("client", "models", "async_client"):
-        if part == "async_client" and not (src / "async_client.py").is_file():
-            continue  # Published 1.0 and 1.1 had only the synchronous client.
+    for part in ("client", "models", "async_client", "app"):
+        # The asynchronous client shipped in 1.2. High-level resources are
+        # imported into app from 1.3 and have a separate public method set.
+        if part in {"async_client", "app"} and not (src / f"{part}.py").is_file():
+            continue
         submodule = importlib.import_module(f"{alias}.{part}")
         for name, value in vars(submodule).items():
             if name.startswith("_"):
@@ -98,6 +101,9 @@ def returned_models(exports):
 
 
 def instance_fields(cls):
+    if is_dataclass(cls):
+        # Generated constructors have no source for inspect.getsource().
+        return {field.name for field in fields(cls) if not field.name.startswith("_")}
     # Exception attributes are assigned in the handwritten constructor, not in annotations.
     if not inspect.isfunction(cls.__init__):
         return set()
@@ -232,6 +238,14 @@ def self_test():
                 def upload(self, callback: Callable[[Result], None]): pass
                 def send(self, first: int, last: int, *, kind: Literal["jpg", "gif"]) -> list[Result]: pass
             """),
+        "app.py": dedent("""\
+            from dataclasses import dataclass
+            @dataclass(frozen=True, slots=True)
+            class SentMessage:
+                message_id: str
+            class User:
+                def reply(self, text: str) -> SentMessage: pass
+            """),
         "models.py": dedent("""\
             from typing import Literal, NotRequired, TypedDict
             Item = TypedDict("Item", {"id": int, "meta": NotRequired[str], "state": Literal["ok", "error"]})
@@ -251,6 +265,9 @@ def self_test():
         ("token: str, *,", "token: str,", -1),
         ("@cached_property", "", -1),
         ("def send", "async def send", -1),
+        ("message_id: str", "message_id: int", -1),
+        ("def reply", "def respond", -1),
+        ("def reply", "async def reply", -1),
         ("Callable[[Result]", "Callable[[str]", -1),
         ('"jpg", "gif"', '"gif"', -1),
         ("first: int, last: int", "last: int, first: int", -1),

@@ -2,6 +2,17 @@
 
 用 Python 3.11 或更高版本调用 Hola 接受个人 API 令牌的 HTTP 接口。运行时只使用标准库。可用操作受令牌权限和账号资格限制。网站登录、仅限 Cookie 会话的操作和 WebSocket 均不在此包中。
 
+## 选择入口
+
+安装一次即可选用以下两层。两者都需要显式传入站点地址和个人令牌。
+
+| 适用场景 | 同步入口 | 异步入口 |
+| --- | --- | --- |
+| 直接操作用户、会话、订单、钱包、农场和通知 | `HolaApp` | `AsyncHolaApp` |
+| 按 HTTP 接口传参、读取完整响应 | `app.api` 或独立的 `HolaClient` | `app.api` 或独立的 `AsyncHolaClient` |
+
+`app.api` 就是当前应用使用的资源客户端，沿用同一账号、超时、重试和连接上下文。已有项目可继续直接构造 `HolaClient` 或 `AsyncHolaClient`。
+
 ## 版本与升级
 
 在源码包的 `pyproject.toml` 查看 SDK 版本，安装后也可用 `importlib.metadata.version("hola-sdk")` 查询。版本号依次为主版本、次版本和修订号。同一主版本保留已发布的方法、位置参数、关键字名、默认行为和异常语义。新增可选参数优先使用仅限关键字的形式。响应字典可增加字段，按需读取已有键即可。
@@ -10,10 +21,10 @@
 
 ## 安装与首次调用
 
-从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 1.2.0 时执行
+从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 1.3.0 时执行
 
 ```sh
-python -m pip install ./hola_sdk-1.2.0-py3-none-any.whl
+python -m pip install ./hola_sdk-1.3.0-py3-none-any.whl
 ```
 
 也可解压[最新正式版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，进入 `hola-sdk-release/python/`。使用主分支源码时进入 `hola-sdk-main/python/`。使用独立 Python 包时进入解压目录。在包含 `pyproject.toml` 的目录执行以下命令。
@@ -24,17 +35,19 @@ python -m pip install .
 
 在开发者中心创建具有果果账户读取权限的个人 API 令牌。示例从环境变量读取站点地址 `HOLA_BASE_URL` 和令牌原文 `HOLA_API_TOKEN`。请勿将令牌写入源码或日志。
 
+下面的余额简查需要站点支持 `GET /api/fruit/balance`。若站点仍只提供旧版钱包接口，请在示例中改用 `app.api.wallet.get_balance()`。
+
 ```python
 import os
-from hola_sdk import HolaApiError, HolaClient, HolaTransportError
+from hola_sdk import HolaApiError, HolaApp, HolaTransportError
 
-client = HolaClient(
+app = HolaApp(
     base_url=os.environ["HOLA_BASE_URL"],
     token=os.environ["HOLA_API_TOKEN"],
 )
 
 try:
-    print(client.wallet.get_balance())
+    print(app.wallet.balance())
 except HolaApiError as exc:
     print(exc.status_code, exc.code, exc.error_field, exc.request_id, exc.retry_after, exc.submitted)
 except HolaTransportError:
@@ -44,26 +57,94 @@ except HolaTransportError:
 - `base_url` 必填，使用自己的 HTTPS 站点地址，可带端口和部署子路径，末尾无需添加 `/api`。仅本机回环地址允许用 HTTP 调试。客户端直连该站点，不跟随重定向。
 - `token` 必填，省略 `Bearer ` 前缀。SDK 仅在请求头中携带令牌。
 - `timeout` 默认为 60 秒，限制每次阻塞网络操作的等待时间。可为耗时的签到操作设置更长时间，传入 `None` 可取消超时。中断等待后仍需核对写入结果。
-- 连续调用时可使用 `with HolaClient(...) as client:` 复用连接。退出时关闭空闲连接。未使用上下文管理器时仍会逐次关闭连接。
+- 连续调用时可使用 `with app:` 复用连接。退出时关闭空闲连接。未使用上下文管理器时仍会逐次关闭连接。
+
+## 高层业务接口
+
+1.3.0 新增的高层接口会核对会话身份和发送回执。访问对象属性不会发起网络请求。
+
+### 读取和回复消息
+
+使用消息中心读取权限，把目标会话编号放入 `HOLA_CONVERSATION_ID`。下面的示例只读取消息。
+
+```python
+with app:
+    chat = app.chats.open(os.environ["HOLA_CONVERSATION_ID"])
+    for message in chat.history(limit=10):
+        print(message.sender.name, message.text)
+```
+
+`open` 仅读取会话身份。浏览会话列表时，可用 `app.chats.list(take=20, skip=0)` 一次获取一页已绑定身份的会话，无需再逐条打开。每页 1～200 条。
+
+`history()` 默认从新到旧读取 50 条，`history(after=120)` 从序号 120 之后按升序读取。翻页按需进行，每页最多 160 条。读取不会标记已读或下载附件。若入群身份变化，请重新打开会话并核对草稿。
+
+| 操作 | 同步调用 |
+| --- | --- |
+| 读取最新一条可见消息，没有消息时返回 `None` | `chat.latest()` |
+| 精确查找账号并发送私聊 | `user = app.users.find("alice")`、`sent = user.send("你好")` |
+| 发送文字、图片或文件 | `chat.send("你好")`、`chat.send_image("photo.jpg", caption="春天")`、`chat.send_file("report.pdf")` |
+| 引用回复、回应、撤回 | `message.reply("收到")`、`message.react("👍")`、`message.recall()` |
+| 转发文字或媒体给同一客户端打开的另一个会话 | `message.forward(other_chat)` |
+| 读取卡片、提及和引用 | `message.content`、`message.raw.get("mentions")`、`message.raw.get("quote")` |
+
+查找账号区分大小写。找不到用户时抛出 `HolaApiError`，状态码为 404。发送需要消息中心读写权限。`user.send` 会先发起或复用与此用户的私聊，再发送文字。需要连续发送多条消息时，可用首次发送得到的 `sent.conversation_id` 打开会话。
+
+文字、图片、文件、回复和单条转发均返回 `SentMessage`。可直接读取 `conversation_id`、`operation_id`、`message_id`、`sequence` 和原始回执 `raw`。上传图片或文件时，`media` 保存上传回执字典，`upload_operation_id` 保存上传编号。其他情况下这两项均为 `None`。
+
+从 `hola_sdk` 导入 `TextContent`、`ImageContent`、`StickerContent`、`RichImageContent`、`FileContent`、`PollContent`、`PatContent` 或 `UnknownContent`，用 `isinstance` 区分内容类型。图片和收藏表情都继承 `MediaContent`。未识别的卡片保留 `kind`、`version` 和原始 `data`。资源方法返回的消息字典也可交给 `hola_sdk.parse_content` 解析。
+
+**需要恢复的发送先保存请求。** `draft = chat.prepare_send("你好")` 仅在本机分配操作编号。先把 `draft.export_json()` 保存到业务系统，再调用 `draft.submit()`。导出内容包含正文、引用编号、操作编号和会话范围，请按站点与账号妥善保存。重启后重新打开会话，用 `chat.restore_send(saved_json)` 恢复，核对后再提交。站点、账号、会话或入群身份不匹配时会拒绝恢复。跨语言恢复时请使用相同的站点地址。只忽略末尾的 `/`，主机名大小写、端口和部署路径都应保持原样。
+
+发送、转发和农场操作可显式传 `operation_id`。每次省略编号的调用都会分配新编号。遇到 `HolaError`，先查看 `exc.operation_id`。图片和文件可另传 `upload_operation_id`，上传成功后通过 `on_uploaded` 立即保存回执。发送失败时可读取 `exc.upload_operation_id`、`exc.media_id`，按原编号和回执续发。重要操作在调用前保存编号与参数，避免进程退出时无法恢复。
+
+### 钱包、订单、农场和通知
+
+| 操作 | 同步调用 |
+| --- | --- |
+| 查询余额、按北京时间读最近七天流水 | `app.wallet.balance()`、`for row in app.wallet.statement(days=7): print(row.amount, row.balance_after)` |
+| 按北京时间查今日收入和支出 | `totals = app.wallet.today()`、`totals.income`、`totals.expense` |
+| 用已保存的业务订单号收款 | `order = app.payments.create(order_no=order_no, amount=100, purpose="线上画展门票")` |
+| 恢复查单 | `order = app.payments.get(order_no, expected_amount=100)` |
+| 一次核对多笔订单 | `orders = app.payments.get_many({"A_1": 100, "A_2": 80})`、`orders["A_1"].is_paid` |
+| 读取本人农场与一块地的可浇水状态 | `farm = app.farm.load()`、`farm.plot(1).can_water` |
+| 显式读取库存、用选中的种子播种 | `inventory = farm.inventory(page=1)`、`seed.plant([1, 2])`，其中 `seed` 从 `inventory.seeds` 选取 |
+| 浇灌指定地块的当前作物、批量浇水或收获 | `farm.plot(1).water()`、`farm.water_all()`、`farm.harvest_all()` |
+| 遍历未读通知、按需标记已读 | `app.notifications.unread(channel="farm")`、`notice.mark_as_read()` |
+| 开启、关闭频道免打扰 | `app.notifications.mute("farm")`、`app.notifications.unmute("farm")` |
+
+待付订单通过 `order.payment_url` 取得付款链接，其他状态该值为 `None`。用 `final = order.wait(timeout=60, adaptive=True)` 获取终态快照，仅当 `final.is_paid` 为真才可按业务单号去重交付。默认每 2 秒查询一次，开启自适应时，等待 10 秒、30 秒后间隔分别增至约 4 秒、6 秒。超时后按原单号查单。
+
+同时跟踪多笔订单时，给 `get_many` 传入 1～20 组原业务单号和预期金额。一次查询返回以区分大小写的单号为键的字典，不会自行轮询。订单不可见或不存在时整批返回 HTTP 404。响应缺项、单号重复或金额不符时抛出 `HolaTransportError`。保留未确认订单，待核对后再交付。
+
+农场状态按快照中的服务器时间计算。写入沿用原规则版本，返回 `succeeded`、`message`、`operation_id` 和 `raw`。批量操作以执行时符合条件的地块为准。需要查看新状态时重新调用 `app.farm.load()`。
+
+未读通知按需分页，边遍历边标记时，遇到重叠会合并相邻两页。通知列表是实时结果。多设备同时操作时，页内位置可能变动，需要完整核对时请重新读取。
+
+使用新功能前，请在站点 API 文档核对相应支持，例如精确查找账号、会话身份、时间线、卡片与转发回执、批量查单、独立余额接口和账单的 `take` 参数。旧站点可继续使用下文的资源方法。
 
 ## 异步调用
 
-`AsyncHolaClient` 使用同样的参数和返回结构，在工作线程中执行网络请求。以下代码使用具有果果账户读取权限的个人令牌，查询余额和本月账单。
+`AsyncHolaApp` 使用同样的参数，在工作线程中执行网络请求。以下代码使用具有果果账户读取权限的个人令牌，查询余额和本月账单。
 
 ```python
 import asyncio
 import os
 from datetime import datetime, timedelta, timezone
-from hola_sdk import AsyncHolaClient
+from hola_sdk import AsyncHolaApp
+
+async def recent(app: AsyncHolaApp, conversation_id: str):
+    chat = await app.chats.open(conversation_id)
+    async for message in chat.history(limit=10):
+        print(message.sender.name, message.text)
 
 async def main():
     today = datetime.now(timezone(timedelta(hours=8))).date()
-    async with AsyncHolaClient(
+    async with AsyncHolaApp(
         base_url=os.environ["HOLA_BASE_URL"],
         token=os.environ["HOLA_API_TOKEN"],
-    ) as client:
-        print(await client.wallet.get_balance())
-        async for row in client.wallet.iter_statement(
+    ) as app:
+        print(await app.wallet.balance())
+        async for row in app.api.wallet.iter_statement(
             start=today.replace(day=1).isoformat(), end=today.isoformat(),
         ):
             print(row["id"], row["amount"])
@@ -71,13 +152,15 @@ async def main():
 asyncio.run(main())
 ```
 
-同步客户端用 `for row in client.wallet.iter_statement(start=..., end=...)`。日期按北京时间计算，含首尾两天。两种客户端都按需读取下一页，保留首页快照，遇到快照变化、重复游标或缺页标志异常时抛出 `HolaTransportError`。需要时段合计可直接用 `get_statement` 读取第一页。
+同步客户端用 `for row in app.api.wallet.iter_statement(start=..., end=...)`。日期按北京时间计算，含首尾两天。两种客户端都按需读取下一页，保留首页快照，遇到快照变化、重复游标或缺页标志异常时抛出 `HolaTransportError`。需要时段合计可直接用 `get_statement` 读取第一页。
+
+上面的 `recent` 展示异步会话用法。已授予消息中心读取权限时，可在 `async with` 内调用 `await recent(app, os.environ["HOLA_CONVERSATION_ID"])`。对象方法中的网络操作使用 `await`，如 `await chat.send("你好")`、`await order.wait()`。准备、导出和恢复请求都在本机完成，仅提交时需要 `await draft.submit()`。
 
 异步调用中，网络方法使用 `await`，生成付款链接的本地方法 `get_payment_url` 直接调用。取消任务会停止等待和后续轮询，已发出的请求仍可能生效。工作线程需要等当前阻塞操作返回才会停止，建议保留网络超时。进度与上传回调在工作线程中执行，向事件循环传递结果可用 `loop.call_soon_threadsafe`。
 
-## 选择资源和操作
+## 底层资源接口
 
-输入 `client.` 选择业务，再输入方法名。用 `help(client.messages)` 查看消息操作和参数，用 `help(client.messages.send)` 查看对应请求与权限。自动分页、等待支付和从路径发送附件会发出多次请求。
+以下示例用 `client = app.api` 取得底层客户端。也可以从 `hola_sdk` 导入 `HolaClient` 并直接构造，参数和 `HolaApp` 相同。输入 `client.` 选择业务，再输入方法名。用 `help(client.messages)` 查看消息操作和参数，用 `help(client.messages.send)` 查看对应请求与权限。自动分页、等待支付和从路径发送附件会发出多次请求。
 
 | 想做的事 | 调用 |
 | --- | --- |
@@ -104,6 +187,7 @@ asyncio.run(main())
 开通开发者收款并授予读写权限后才能创建订单。下面的调用会实际开单。先保存本次的订单号、金额和用途，将业务订单号传入环境变量 `HOLA_ORDER_NO`。
 
 ```python
+client = app.api
 order_no = os.environ["HOLA_ORDER_NO"]
 result = client.collections.create_order(
     order_no=order_no,
@@ -129,7 +213,7 @@ print(order["status"], order["amount"])
 
 ## 发送和批量读取消息
 
-下例需要消息中心读写权限。先将目标会话、正文与操作编号一起保存。新操作可用 `uuid.uuid4().hex` 生成编号。SDK 要求显式传入已有编号，避免重试时意外变成新消息。
+下例需要消息中心读写权限。先将目标会话、正文与操作编号一起保存。新操作可用 `uuid.uuid4().hex` 生成编号。资源方法 `client.messages.send` 要求显式传入已有编号，避免重试时意外变成新消息。
 
 ```python
 conversation_id = os.environ["HOLA_CONVERSATION_ID"]
@@ -158,6 +242,8 @@ messages = client.messages.get_many(
 | 图文混排 | `client.messages.send_rich_image(conversation_id, parts=[image_receipt, "今天的收获"], operation_id=operation_id)`，其中 `image_receipt` 是图片上传回执 |
 | 转发整条图文 | `client.messages.forward_image(conversation_id, source_message_id=source_id, operation_id=operation_id)` |
 | 转发文件 | `client.messages.forward_file(conversation_id, source_message_id=source_id, media_id=media_id, operation_id=operation_id)` |
+
+底层 `send_image`、`send_file` 返回上传回执字典，`send_card`、`forward` 保留原有空响应。若要取得单条媒体或转发的完整消息回执，可使用 `client.messages.deliver`，在 `card` 和 `forward` 中只提供一项。
 
 路径发送会先上传再发送卡片。上传与发送在各自范围去重，省略 `upload_operation_id` 时上传沿用发送编号。用 `on_uploaded` 回调保存上传回执。已上传但发送失败时，可用 `send_uploaded_image` 或 `send_uploaded_file` 保留原 `media_id`、发送编号及其他参数重试，文件还需传入原 `upload_operation_id`。转发已有消息复用原媒体，不消耗上传额度。
 

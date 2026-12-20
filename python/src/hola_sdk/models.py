@@ -1087,6 +1087,23 @@ FishingKings = TypedDict("FishingKings", {
     "regions": list[FishingKingsRegionsItem],
 })
 
+FruitBalance = TypedDict("FruitBalance", {
+    "balance": str | int,
+})
+
+CollectionOrderView = TypedDict("CollectionOrderView", {
+    "orderNo": str,
+    "code": str,
+    "amount": str | int,
+    "purpose": str,
+    "recipientId": str,
+    "recipientName": str,
+    "status": str,
+    "createdAt": str,
+    "expiresAt": str,
+    "paidAt": str | None,
+})
+
 CollectionOrderRequest = TypedDict("CollectionOrderRequest", {
     "orderNo": str,
     "amount": str | int,
@@ -1110,19 +1127,6 @@ CollectionResult = TypedDict("CollectionResult", {
     "succeeded": bool,
     "message": str,
     "order": NotRequired[CollectionResultOrder | None],
-})
-
-CollectionOrderView = TypedDict("CollectionOrderView", {
-    "orderNo": str,
-    "code": str,
-    "amount": str | int,
-    "purpose": str,
-    "recipientId": str,
-    "recipientName": str,
-    "status": str,
-    "createdAt": str,
-    "expiresAt": str,
-    "paidAt": str | None,
 })
 
 DailyCultivationResult = TypedDict("DailyCultivationResult", {
@@ -1534,6 +1538,27 @@ EquipChatBubbleSkin = TypedDict("EquipChatBubbleSkin", {
     "key": str,
 })
 
+ConversationSummary = TypedDict("ConversationSummary", {
+    "id": str,
+    "kind": Literal[0, 1],
+    "name": str,
+    "preview": str,
+    "updatedAt": str,
+    "unread": str | int,
+    "muted": bool,
+    "closed": bool,
+    "viewerId": NotRequired[str | None],
+    "joinedSequence": NotRequired[str | int | None],
+    "lastSequence": NotRequired[str | int | None],
+    "lastUnreadSequence": NotRequired[str | int | None],
+    "lastUnreadMentionSequence": NotRequired[str | int | None],
+    "recallRevision": NotRequired[str | int],
+    "hiddenSenderIds": NotRequired[list[str]],
+    "pinned": NotRequired[bool],
+    "avatarKey": NotRequired[str],
+    "unreadMentions": NotRequired[str | int],
+})
+
 ConversationDetailMembersItem = TypedDict("ConversationDetailMembersItem", {
     "userId": str,
     "name": str,
@@ -1606,6 +1631,7 @@ ConversationDetail = TypedDict("ConversationDetail", {
     "members": list[ConversationDetailMembersItem],
     "messages": list[MessageItem],
     "hasOlder": bool,
+    "viewerId": NotRequired[str | None],
     "pinned": NotRequired[bool],
     "hasNewer": NotRequired[bool],
     "unreadMentions": NotRequired[str | int],
@@ -1625,17 +1651,29 @@ SendCardBody = TypedDict("SendCardBody", {
     "operationId": str,
 })
 
-ForwardBundleBody = TypedDict("ForwardBundleBody", {
+ForwardTextBody = TypedDict("ForwardTextBody", {
     "sourceConversationId": str,
-    "messageIds": list[str],
+    "messageId": str,
     "note": NotRequired[str | None],
     "expectedJoinedSequence": NotRequired[str | int | None],
     "operationId": str,
 })
 
-ForwardTextBody = TypedDict("ForwardTextBody", {
-    "sourceConversationId": str,
+DeliverMessageRequest = TypedDict("DeliverMessageRequest", {
+    "card": NotRequired[SendCardBody | None],
+    "forward": NotRequired[ForwardTextBody | None],
+})
+
+ChatReceipt = TypedDict("ChatReceipt", {
+    "conversationId": str,
+    "operationId": str,
     "messageId": str,
+    "sequence": str | int,
+})
+
+ForwardBundleBody = TypedDict("ForwardBundleBody", {
+    "sourceConversationId": str,
+    "messageIds": list[str],
     "note": NotRequired[str | None],
     "expectedJoinedSequence": NotRequired[str | int | None],
     "operationId": str,
@@ -1646,13 +1684,6 @@ SendMessageBody = TypedDict("SendMessageBody", {
     "replyToMessageId": NotRequired[str | None],
     "expectedJoinedSequence": NotRequired[str | int | None],
     "operationId": str,
-})
-
-ChatReceipt = TypedDict("ChatReceipt", {
-    "conversationId": str,
-    "operationId": str,
-    "messageId": str,
-    "sequence": str | int,
 })
 
 SetReactionBody = TypedDict("SetReactionBody", {
@@ -1709,6 +1740,20 @@ MessageRecall = TypedDict("MessageRecall", {
     "body": str,
 })
 
+ConversationIdentity = TypedDict("ConversationIdentity", {
+    "id": str,
+    "kind": Literal[0, 1],
+    "name": str,
+    "viewerId": str,
+    "joinedSequence": str | int,
+})
+
+ConversationTimeline = TypedDict("ConversationTimeline", {
+    "joinedSequence": str | int,
+    "messages": list[MessageItem],
+    "hasMore": bool,
+})
+
 MessagingStartDirectRequest = TypedDict("MessagingStartDirectRequest", {
     "otherId": str,
 })
@@ -1743,6 +1788,7 @@ MessagingInboxConversationsItem = TypedDict("MessagingInboxConversationsItem", {
     "unread": str | int,
     "muted": bool,
     "closed": bool,
+    "viewerId": NotRequired[str | None],
     "joinedSequence": NotRequired[str | int | None],
     "lastSequence": NotRequired[str | int | None],
     "lastUnreadSequence": NotRequired[str | int | None],

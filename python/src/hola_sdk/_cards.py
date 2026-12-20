@@ -66,6 +66,43 @@ def _uploaded(receipt: _Receipt, on_uploaded: Callable[[_Receipt], None] | None,
     return media_id
 
 
+def _upload_image(client: HolaClient, file: str | PathLike[str], upload_id: str,
+                  progress: Callable[[int], None] | None, cancelled: Callable[[], bool] | None) -> models.ChatMediaItem:
+    path = Path(file)
+    mime = _IMAGE_TYPES.get(path.suffix.lower())
+    if mime is None:
+        raise ValueError("请选择 PNG、JPEG、GIF 或 WebP 图片")
+    with path.open("rb") as stream:
+        return client.media.upload_image_stream(
+            upload_id, stream=stream, content_type=mime, progress=progress, cancelled=cancelled)
+
+
+def _upload_file(client: HolaClient, file: str | PathLike[str], upload_id: str,
+                  progress: Callable[[int], None] | None, cancelled: Callable[[], bool] | None) -> models.ChatFileItem:
+    path = Path(file)
+    with path.open("rb") as stream:
+        return client.media.upload_file_stream(
+            upload_id, name=path.name, stream=stream, progress=progress, cancelled=cancelled)
+
+
+def _image_data(media_id: str, caption: str | None) -> dict[str, str]:
+    data = {"mediaId": _id(media_id)}
+    if caption is not None:
+        data["caption"] = caption
+    return data
+
+
+def _file_data(media_id: str, upload_operation_id: str) -> dict[str, str]:
+    return {"mediaId": _id(media_id), "uploadOperationId": _id(upload_operation_id)}
+
+
+def _forward_data(source_message_id: str, media_id: str | None) -> dict[str, str]:
+    data = {"sourceMessageId": _id(source_message_id)}
+    if media_id is not None:
+        data["mediaId"] = _id(media_id)
+    return data
+
+
 class _Cards:
     if TYPE_CHECKING:
         _client: HolaClient
@@ -90,13 +127,7 @@ class _Cards:
         _target(conversation_id, operation_id, reply_to_message_id, expected_joined_sequence)
         _caption(caption)
         upload_id = operation_id if upload_operation_id is None else _id(upload_operation_id)
-        path = Path(file)
-        mime = _IMAGE_TYPES.get(path.suffix.lower())
-        if mime is None:
-            raise ValueError("请选择 PNG、JPEG、GIF 或 WebP 图片")
-        with path.open("rb") as stream:
-            item = self._client.media.upload_image_stream(
-                upload_id, stream=stream, content_type=mime, progress=progress, cancelled=cancelled)
+        item = _upload_image(self._client, file, upload_id, progress, cancelled)
         media_id = _uploaded(item, on_uploaded, cancelled)
         self.send_uploaded_image(
             conversation_id, media_id=media_id, operation_id=operation_id, caption=caption,
@@ -112,10 +143,7 @@ class _Cards:
         """上传本地文件后发送。仅上传文件名，默认将发送编号同时用作独立上传范围内的编号。"""
         _target(conversation_id, operation_id, reply_to_message_id, expected_joined_sequence)
         upload_id = operation_id if upload_operation_id is None else _id(upload_operation_id)
-        path = Path(file)
-        with path.open("rb") as stream:
-            item = self._client.media.upload_file_stream(
-                upload_id, name=path.name, stream=stream, progress=progress, cancelled=cancelled)
+        item = _upload_file(self._client, file, upload_id, progress, cancelled)
         media_id = _uploaded(item, on_uploaded, cancelled)
         self.send_uploaded_file(
             conversation_id, media_id=media_id, upload_operation_id=upload_id,
@@ -129,10 +157,8 @@ class _Cards:
     ) -> None:
         """从本人有效上传回执发送单图，配文与图片属于同一条消息。"""
         _caption(caption)
-        data = {"mediaId": _id(media_id)}
-        if caption is not None:
-            data["caption"] = caption
-        self._card(conversation_id, operation_id, reply_to_message_id, expected_joined_sequence, "image", data)
+        self._card(conversation_id, operation_id, reply_to_message_id, expected_joined_sequence, "image",
+                   _image_data(media_id, caption))
 
     def send_uploaded_file(
         self, conversation_id: str, *, media_id: str, upload_operation_id: str, operation_id: str,
@@ -140,7 +166,7 @@ class _Cards:
     ) -> None:
         """按媒体 ID 和原上传编号发送文件，无需重传。"""
         self._card(conversation_id, operation_id, reply_to_message_id, expected_joined_sequence, "file",
-                   {"mediaId": _id(media_id), "uploadOperationId": _id(upload_operation_id)})
+                   _file_data(media_id, upload_operation_id))
 
     def send_sticker(
         self, conversation_id: str, *, media_id: str, operation_id: str,
@@ -198,10 +224,8 @@ class _Cards:
         reply_to_message_id: str | None = None, expected_joined_sequence: str | int | None = None,
     ) -> None:
         """转发指定图片或表情。仅转发整条图文消息时省略 media_id。"""
-        data = {"sourceMessageId": _id(source_message_id)}
-        if media_id is not None:
-            data["mediaId"] = _id(media_id)
-        self._card(conversation_id, operation_id, reply_to_message_id, expected_joined_sequence, "image", data)
+        self._card(conversation_id, operation_id, reply_to_message_id, expected_joined_sequence, "image",
+                   _forward_data(source_message_id, media_id))
 
     def forward_file(
         self, conversation_id: str, *, source_message_id: str, operation_id: str, media_id: str,
@@ -209,4 +233,4 @@ class _Cards:
     ) -> None:
         """转发可见文件，复用原文件和到期时间。"""
         self._card(conversation_id, operation_id, reply_to_message_id, expected_joined_sequence, "file",
-                   {"sourceMessageId": _id(source_message_id), "mediaId": _id(media_id)})
+                   _forward_data(source_message_id, _id(media_id)))

@@ -7,7 +7,7 @@ from functools import cached_property
 from typing import Self
 
 from . import client as _sync, models
-from ._workflows import _AsyncResource, _async_method, _run, _statement_pages
+from ._workflows import _AsyncResource, _async_method, _run, _statement_pages, _wait_async
 
 
 class AsyncBadges(_AsyncResource[_sync.Badges]):
@@ -30,6 +30,7 @@ class AsyncCheckIn(_AsyncResource[_sync.CheckIn]):
 
 
 class AsyncCollections(_AsyncResource[_sync.Collections]):
+    get_orders = _async_method(_sync.Collections.get_orders)
     create_order = _async_method(_sync.Collections.create_order)
     get_order = _async_method(_sync.Collections.get_order)
 
@@ -37,7 +38,12 @@ class AsyncCollections(_AsyncResource[_sync.Collections]):
         """从待支付订单生成本站付款链接，不发起请求。"""
         return self._sync.get_payment_url(order)
 
-    wait_for_payment = _async_method(_sync.Collections.wait_for_payment)
+
+    async def wait_for_payment(self, order_no: str, *, expected_amount: int, timeout: float = 60,
+                               poll_interval: float = 2) -> models.CollectionOrderView:
+        """按原单号和金额核对，等待期间不占用工作线程。"""
+        return await _wait_async(self._sync.get_order, order_no, expected_amount, timeout, poll_interval)
+
 
 
 class AsyncConversations(_AsyncResource[_sync.Conversations]):
@@ -46,11 +52,14 @@ class AsyncConversations(_AsyncResource[_sync.Conversations]):
     set_muted = _async_method(_sync.Conversations.set_muted)
     set_pinned = _async_method(_sync.Conversations.set_pinned)
     mark_read = _async_method(_sync.Conversations.mark_read)
+    get_summary = _async_method(_sync.Conversations.get_summary)
     start_direct = _async_method(_sync.Conversations.start_direct)
     get_inbox = _async_method(_sync.Conversations.get_inbox)
     get_unread = _async_method(_sync.Conversations.get_unread)
     get_unread_count = _async_method(_sync.Conversations.get_unread_count)
     list_users = _async_method(_sync.Conversations.list_users)
+    find_user = _async_method(_sync.Conversations.find_user)
+    list = _async_method(_sync.Conversations.list)
 
 
 class AsyncDrawing(_AsyncResource[_sync.Drawing]):
@@ -113,6 +122,7 @@ class AsyncMedia(_AsyncResource[_sync.Media]):
 
 class AsyncMessages(_AsyncResource[_sync.Messages]):
     send_card = _async_method(_sync.Messages.send_card)
+    deliver = _async_method(_sync.Messages.deliver)
     forward_bundle = _async_method(_sync.Messages.forward_bundle)
     forward = _async_method(_sync.Messages.forward)
     mark_mention_read = _async_method(_sync.Messages.mark_mention_read)
@@ -126,6 +136,7 @@ class AsyncMessages(_AsyncResource[_sync.Messages]):
     get_thread = _async_method(_sync.Messages.get_thread)
     vote = _async_method(_sync.Messages.vote)
     get_recalls = _async_method(_sync.Messages.get_recalls)
+    get_timeline = _async_method(_sync.Messages.get_timeline)
     report = _async_method(_sync.Messages.report)
     send_image = _async_method(_sync.Messages.send_image)
     send_file = _async_method(_sync.Messages.send_file)
@@ -139,7 +150,6 @@ class AsyncMessages(_AsyncResource[_sync.Messages]):
 
 
 class AsyncNotifications(_AsyncResource[_sync.Notifications]):
-    list = _async_method(_sync.Notifications.list)
     set_wallet_delivery = _async_method(_sync.Notifications.set_wallet_delivery)
     set_wallet_threshold = _async_method(_sync.Notifications.set_wallet_threshold)
     set_muted = _async_method(_sync.Notifications.set_muted)
@@ -147,6 +157,7 @@ class AsyncNotifications(_AsyncResource[_sync.Notifications]):
     set_topic = _async_method(_sync.Notifications.set_topic)
     mark_all_read = _async_method(_sync.Notifications.mark_all_read)
     mark_read = _async_method(_sync.Notifications.mark_read)
+    list = _async_method(_sync.Notifications.list)
 
 
 class AsyncProfile(_AsyncResource[_sync.Profile]):
@@ -171,6 +182,7 @@ class AsyncSkins(_AsyncResource[_sync.Skins]):
 
 
 class AsyncWallet(_AsyncResource[_sync.Wallet]):
+    read_balance = _async_method(_sync.Wallet.read_balance)
     cultivate = _async_method(_sync.Wallet.cultivate)
     get_statement = _async_method(_sync.Wallet.get_statement)
 
