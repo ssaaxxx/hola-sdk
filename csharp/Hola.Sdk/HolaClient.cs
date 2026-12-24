@@ -61,11 +61,12 @@ public sealed partial class FishingClient
     }
 }
 
-/// <summary>适用于一个站点和一枚个人 API 令牌。可跨请求并发复用。</summary>
+/// <summary>适用于一个站点和一份授权。可跨请求并发复用。</summary>
 public sealed partial class HolaClient : IDisposable
 {
     private readonly HttpClient http;
-    private readonly string token;
+    private readonly string? token;
+    private readonly OAuthSession? session;
     private readonly int maxReadRetries;
     private const int MaxRetryDelaySeconds = 30;
 
@@ -73,9 +74,11 @@ public sealed partial class HolaClient : IDisposable
     public int MaxReadRetries
     {
         get => maxReadRetries;
-        init => maxReadRetries = value is >= 0 and <= 3
-            ? value : throw new ArgumentOutOfRangeException(nameof(MaxReadRetries));
+        init => maxReadRetries = ValidateReadRetries(value);
     }
+
+    internal static int ValidateReadRetries(int value) => value is >= 0 and <= 3
+        ? value : throw new ArgumentOutOfRangeException(nameof(MaxReadRetries));
 
     internal Uri BaseAddress => http.BaseAddress!;
     // Match Python's draft identity without letting Uri rewrite host case or explicit ports.
@@ -96,7 +99,18 @@ public sealed partial class HolaClient : IDisposable
         if (string.IsNullOrEmpty(token) || token.Any(c => !char.IsAsciiLetterOrDigit(c) && !"-._~+/=".Contains(c)))
             throw new ArgumentException("请传入个人 API 令牌原文。", nameof(token));
         this.token = token;
-        http = new HttpClient(new SocketsHttpHandler
+        http = CreateHttp(root, timeout);
+    }
+
+    internal HolaClient(HttpClient http, OAuthSession session)
+    {
+        this.http = http;
+        this.session = session;
+        DraftSite = BaseAddress.AbsoluteUri.TrimEnd('/');
+    }
+
+    internal static HttpClient CreateHttp(Uri root, TimeSpan? timeout) =>
+        new(new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
             UseCookies = false,
@@ -108,12 +122,15 @@ public sealed partial class HolaClient : IDisposable
             Timeout = timeout ?? TimeSpan.FromSeconds(100),
             MaxResponseContentBufferSize = 32 * 1024 * 1024
         };
-    }
 
     /// <inheritdoc/>
-    public void Dispose() => http.Dispose();
+    public void Dispose()
+    {
+        http.Dispose();
+        session?.Forget();
+    }
 
-    private static Uri SiteRoot(string baseUrl)
+    internal static Uri SiteRoot(string baseUrl)
     {
         if (string.IsNullOrWhiteSpace(baseUrl) || baseUrl.Any(c => char.IsControl(c) || char.IsWhiteSpace(c))
             || baseUrl.IndexOfAny(['?', '#', '\\']) >= 0 || !Uri.TryCreate(baseUrl, UriKind.Absolute, out var url)
@@ -157,6 +174,7 @@ public sealed partial class HolaClient : IDisposable
 
     private static JsonTypeInfo<T> Metadata<T>() =>
         (JsonTypeInfo<T>)(HolaJson.Default.GetTypeInfo(typeof(T))
+            ?? PlatformJson.Default.GetTypeInfo(typeof(T))
             ?? throw new InvalidOperationException("缺少 JSON 类型定义。"));
 
     internal static HttpContent JsonBody<T>(T request)
@@ -176,7 +194,8 @@ public sealed partial class HolaClient : IDisposable
         return content;
     }
 
-    // Routes come exclusively from generated operations. No arbitrary destination can receive the token.
+    // Only fixed SDK routes can receive a token. Delegated credentials additionally
+    // require an explicit match against the session's approved resources.
     private async Task<HttpResponseMessage> SendAsync(HttpMethod verb, string path,
         CancellationToken cancellationToken, HttpContent? body,
         HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
@@ -188,14 +207,15 @@ public sealed partial class HolaClient : IDisposable
         {
             TimeSpan? retryAfter = null;
             using var request = new HttpRequestMessage(verb, path) { Content = body };
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var bearer = token ?? await session!.BeginReadAsync(http, verb, path, cancellationToken).ConfigureAwait(false);
             try
             {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
                 var response = await http.SendAsync(request, completion, cancellationToken).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode) return response;
                 using (response)
                 {
-                    var error = await HolaApiException.FromResponseAsync(response, token, cancellationToken)
+                    var error = await HolaApiException.FromResponseAsync(response, bearer, cancellationToken, session != null)
                         .ConfigureAwait(false);
                     retryAfter = error.RetryAfter;
                     if (attempt >= retries || (int)error.StatusCode is not (429 or 502 or 503 or 504) ||
@@ -209,6 +229,7 @@ public sealed partial class HolaClient : IDisposable
             {
                 // No response bytes have been exposed to the caller yet.
             }
+            finally { session?.EndRead(); }
             await Task.Delay(retryAfter ?? TimeSpan.FromMilliseconds(250 << attempt), cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -235,13 +256,21 @@ public sealed partial class HolaClient : IDisposable
         Validate(response, "application/json");
         try
         {
+            if (session != null)
+            {
+                // Reject duplicate fields in delegated data before binding to a typed model.
+                using var doc = await OAuthSession.ReadAsync(response, cancellationToken,
+                    array: typeof(T).IsArray, maxBytes: typeof(T) == typeof(CloudSave) ? PlatformData.ResponseLimit : 64 * 1024)
+                    .ConfigureAwait(false);
+                return doc.RootElement.Deserialize(Metadata<T>()) ?? throw InvalidResponse(response);
+            }
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             return await JsonSerializer.DeserializeAsync(stream, Metadata<T>(), cancellationToken).ConfigureAwait(false)
-                ?? throw HolaApiException.InvalidResponse(response, token);
+                ?? throw InvalidResponse(response);
         }
         catch (JsonException)
         {
-            throw HolaApiException.InvalidResponse(response, token);
+            throw InvalidResponse(response);
         }
     }
 
@@ -250,7 +279,7 @@ public sealed partial class HolaClient : IDisposable
     {
         using var response = await SendAsync(verb, path, cancellationToken, body).ConfigureAwait(false);
         if (response.StatusCode != HttpStatusCode.NoContent)
-            throw HolaApiException.InvalidResponse(response, token);
+            throw InvalidResponse(response);
     }
 
     internal async Task<byte[]> DownloadAsync(HttpMethod verb, string path, CancellationToken cancellationToken,
@@ -265,6 +294,22 @@ public sealed partial class HolaClient : IDisposable
     {
         if (response.StatusCode != HttpStatusCode.OK ||
             !string.Equals(response.Content.Headers.ContentType?.MediaType, contentType, StringComparison.OrdinalIgnoreCase))
-            throw HolaApiException.InvalidResponse(response, token);
+            throw InvalidResponse(response);
     }
+
+    // Redact the credential that was actually sent, even after concurrent renewal.
+    private static HolaApiException InvalidResponse(HttpResponseMessage response) =>
+        HolaApiException.InvalidResponse(response, response.RequestMessage!.Headers.Authorization!.Parameter!);
+
+    private OAuthSession Session => session ?? throw new InvalidOperationException("请通过 HolaOAuth 获取应用授权。");
+
+    internal async Task<HolaIdentity> MeAsync(CancellationToken ct)
+    {
+        var current = Session;
+        using var response = await SendAsync(HttpMethod.Get, OAuthSession.ProfilePath, ct, null).ConfigureAwait(false);
+        Validate(response, "application/json");
+        return await current.IdentityAsync(response, ct).ConfigureAwait(false);
+    }
+
+    internal Task RevokeAsync(CancellationToken ct) => Session.RevokeAsync(http, ct);
 }

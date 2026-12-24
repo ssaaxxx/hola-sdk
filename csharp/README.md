@@ -1,6 +1,6 @@
 # Hola C# SDK
 
-适用于 .NET 8 及以上版本，无第三方依赖。范围为 API 契约中声明了 `personalToken` 的 HTTP 接口。客户端没有登录、管理令牌、Cookie 会话或 WebSocket 接口。
+适用于 .NET 8 及以上版本，无第三方依赖。个人 API 令牌可访问获准的 `personalToken` 接口。1.4.0 起，桌面应用可用 `HolaPlatform` 连接 Windows 上的 Hola Chat，或用 `HolaOAuth` 通过系统浏览器授权。SDK 不接收账号密码或网站 Cookie。
 
 ## 选择入口
 
@@ -20,10 +20,10 @@
 
 ## 接入
 
-从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载 `Hola.Sdk.1.3.0.nupkg`，保存到应用项目旁的 `packages/` 目录。在应用项目目录中运行以下命令，项目名请换成实际值。
+从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载对应版本的 NuGet 包，保存到应用项目旁的 `packages/` 目录。在应用项目目录中运行以下命令，项目名和版本号请换成实际值。
 
 ```sh
-dotnet add MyApp.csproj package Hola.Sdk --version 1.3.0 --source ../packages
+dotnet add MyApp.csproj package Hola.Sdk --version 1.4.0 --source ../packages
 ```
 
 也可改用[稳定版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，解压后将 `hola-sdk-release/` 与应用项目目录并列，添加项目引用。
@@ -33,6 +33,120 @@ dotnet add MyApp.csproj reference ../hola-sdk-release/csharp/Hola.Sdk/Hola.Sdk.c
 ```
 
 使用 GitHub 主分支源码包时将目录名换为 `hola-sdk-main/`。使用站点提供的单语言包时，项目位于解压目录下的 `Hola.Sdk/Hola.Sdk.csproj`。
+
+### Windows 应用中心
+
+在支持应用中心的站点登记应用，审核通过后配置 `HOLA_CLIENT_ID` 和 `HOLA_BASE_URL`。地址只含协议、主机和可选端口，必须与当前 Windows 会话中已登录的 Hola Chat 一致。用户点击登录后连接，保持连接直到应用退出。
+
+```cs
+using Hola.Sdk;
+
+var site = Environment.GetEnvironmentVariable("HOLA_BASE_URL")
+    ?? throw new InvalidOperationException("请配置 HOLA_BASE_URL");
+var id = Environment.GetEnvironmentVariable("HOLA_CLIENT_ID")
+    ?? throw new InvalidOperationException("请配置 HOLA_CLIENT_ID");
+using var platform = await HolaPlatform.ConnectAsync(site, id);
+var me = await platform.User.GetAsync();
+await platform.Activity.SetAsync("旅行中");
+var stats = await platform.Stats.GetAsync();
+Console.WriteLine($"{me.Name}，本次 {stats.ElapsedSeconds} 秒，本机累计 {stats.TotalSeconds} 秒");
+```
+
+- 默认仅请求 `profile`。另需读取余额时，传入 `scopes: ["profile", "wallet.read"]` 并调用 `await platform.App.Wallet.BalanceAsync()`。同一授权不提供聊天或支付权限。
+- 成功连接后自动计时。动态为单行纯文本，最多 48 个 Unicode 标量，首尾不能有空白，不含控制和格式字符。请勿填写敏感信息。`await platform.Activity.PauseAsync()` 暂停计时并清除动态，`await platform.Activity.ResumeAsync()` 恢复计时和默认动态，`SetAsync` 也会恢复计时。累计时长按站点、账号和应用隔离，包含本次有效时间。
+- `using` 结束时停止计时、释放连接和内存中的凭据。显式调用 `await platform.RevokeAsync()` 才会同时撤销站点授权。已确认的授权也可在账号设置中撤销。
+- 桌面授权和每次分享最多各等待 3 分钟。首次启动计时需要客户端向站点确认授权，最多等待 60 秒。后续动态和计时请求最多各等待 5 秒。`timeout` 控制单次 HTTP 请求。通过 `HolaOAuthException.Code` 区分 `desktop_unavailable`（打开新版 Hola Chat）、`login_required`（先登录）和 `access_denied`（用户拒绝）。取消、超时或断线后请核对授权状态，由用户决定是否重新连接。不会自动打开浏览器。
+
+#### 云存档、成就和排行榜
+
+三项权限可独立申请，登录时只请求已经审核且需要的权限。以下示例初始化一个存档，随后上报一项成就和一次分数。
+
+```cs
+using Hola.Sdk;
+
+var site = Environment.GetEnvironmentVariable("HOLA_BASE_URL")
+    ?? throw new InvalidOperationException("请配置 HOLA_BASE_URL");
+var id = Environment.GetEnvironmentVariable("HOLA_CLIENT_ID")
+    ?? throw new InvalidOperationException("请配置 HOLA_CLIENT_ID");
+using var platform = await HolaPlatform.ConnectAsync(site, id,
+    scopes: ["profile", "cloud.save", "achievements", "leaderboards"]);
+var save = await platform.Cloud.LoadAsync("main");
+if (save is null)
+    await platform.Cloud.SaveAsync("main", """{"level":1}"""u8.ToArray());
+else
+    Console.WriteLine($"{save.Version}  {save.Data.Length} bytes");
+var progress = await platform.Achievements.ReportAsync("travel", 3, 5);
+var score = await platform.Leaderboards.SubmitAsync("distance", 42);
+var friends = await platform.Leaderboards.GetAsync("distance", audience: "friends", season: score.Season);
+foreach (var entry in friends.Entries)
+    Console.WriteLine($"{entry.Rank}  {entry.Name}  {entry.Score}");
+```
+
+- 存档槽、成就和榜单标识以小写字母开头，只含小写字母、数字、下划线或连字符，最多 48 位。数据按应用隔离。
+- `Cloud.ListAsync()` 只列出摘要。每账号在本应用最多 16 个槽，每槽最多 256 KiB 原始字节。`Cloud.LoadAsync(slot)` 仅在站点明确确认缺档时返回 `null`。`Cloud.SaveAsync(slot, data)` 使用该连接最近读取或保存的版本，尚未读写过时仅创建。可显式传 `expectedVersion: save.Version`，空串仅创建。遇到 HTTP 409 `cloud_version_conflict` 时重新读取，比较内容后再决定是否写入。并发编辑请显式传入每份内容对应的原版本。
+- `Achievements.ListAsync()` 列出进度。最多 128 项，首次上报指定固定目标，范围为 1～10 亿。传入 0 到目标之间的累计值，进度只增不减。单次成就用 `Achievements.UnlockAsync("first_trip")`，已有目标时用 `Achievements.UnlockAsync("travel", target: 5)`。通过 `progress.Unlocked` 判断是否完成。
+- 每账号在本应用最多参与 16 个榜单。分数为 0～10 亿的整数，保留全期和当月最高分。榜单默认取全站前 20 名，`audience` 可选 `global` 或 `friends`，`season` 为 `all` 或 UTC 自然月 `YYYY-MM`，`limit` 为 1～100。
+- 写入可传 `operationId`，省略时自动生成。可用 `Guid.NewGuid().ToString("N")` 事先分配并保留操作编号和原参数。异常可通过 `exception.GetOperationId()` 核对。超时或取消后操作可能已提交，SDK 不会自动重放。重试时使用原编号、原参数和原存档版本。同一站点、应用和账号下，三类写入共用操作编号，换操作时请用新编号。
+
+用户主动点击分享时调用 `await platform.Share.AppAsync()`、`await platform.Share.InviteAsync("一起旅行吧")` 或 `await platform.Share.ResultAsync("今天走了 42 公里")`。内容为不含链接的单行文字，最多 120 个 Unicode 标量，只有分享应用可省略。用户在 Hola Chat 内选择会话并确认，取消返回 `false`。分享和新增权限需要支持这些功能的桌面端和站点。旧桌面端可能在收到分享请求时断开连接。
+
+若 `HolaOAuthException.Code` 为 `share_outcome_unknown`，分享结果尚未确认。发出请求后断线、超时或收到损坏的回执也会触发此错误。消息可能已送达，请让用户先核对聊天记录，不要自动重发。调用方用 `CancellationToken` 取消等待也无法撤回已发送的消息。
+
+### 应用内购买
+
+仅限通过应用中心安装、由当前 Hola Chat 账号启动的已上架第三方应用当前版本。先开通开发者收款，在开发者中心提交商品并等待上架。请将发布生成的 Windows EXE 作为入口，在其进程内调用 SDK。直接运行 `dotnet app.dll` 或转到其他进程均无法发起内购。需要支持内购的站点和客户端，默认的 `profile` 即可。应用无法通过这组接口读取余额或自行扣款。
+
+取得报价后展示名称、果果价格和类型。在用户点击购买时再提交同一份报价。永久商品为 `permanent`，消耗品为 `consumable`。以下示例使用上文连接的 `platform` 和示例商品编号 `star_train`，请换成自己的在售商品编号。
+
+```cs
+var product = await platform.Store.GetAsync("star_train");
+Console.WriteLine($"{product.Name} {product.Kind} {product.Price}");
+
+async Task<StoreReceipt?> BuyAfterClickAsync(StoreProduct quote,
+    Func<string, string, string, int, Task> savePending)
+{
+    var op = Guid.NewGuid().ToString("N");
+    // 由应用提供持久化函数。记录当前站点、账号、应用、操作编号和原报价。
+    await savePending(op, quote.Sku, quote.Revision, quote.Price);
+    var result = await platform.Store.PurchaseAsync(quote, operationId: op);
+    return result.Paid ? result.Receipt : null;
+}
+```
+
+- 每笔新购买都需要用户在 Hola Chat 确认，明确取消返回 `Paid == false`。操作编号为非全零的 32 位小写十六进制。省略时 SDK 自动生成，异常可用 `error.GetOperationId()` 核对。为支持崩溃恢复，建议在提交前自行保存。写操作不会自动重放。
+- 超时、断开、取消等待或 `HolaOAuthException.Code == "store_outcome_unknown"` 时，保留原请求。收到不匹配的回执后，SDK 会关闭桌面连接。重新连接并核对站点、应用和账号后，用 `await platform.Store.GetOrderAsync(op)` 查询原购买。返回 `null` 只说明暂未查到付款，不能据此换号重买。
+- 若 `store_conflict`，可在原连接上核对订单。商品变化时重新展示报价并等待用户选择。若 `store_unavailable`，检查应用启动方式、当前版本及商品可用性。旧客户端可能断开连接。
+- `Paid` 表示该订单已付款。同号重查可能返回已交付或已消耗的订单。核对 `receipt.Product` 和 `receipt.OperationId`，跳过 `receipt.Consumed`，按 `receipt.OrderId` 将发货与去重记录一起持久化。
+- `await foreach (var receipt in platform.Store.OwnedAsync())` 按需读取永久商品和未确认消耗的回执。永久权益按商品编号恢复，消耗品按订单号去重。遍历失败请保留已有权益。回执仅供本机应用使用，第三方服务器不能直接信任客户端上传的回执。
+- 仅在消耗品交付完成后，使用另存的新编号调用 `await platform.Store.ConsumeAsync(receipt, operationId: consumeOp)`。若中断，先按原购买编号查询 `receipt.Consumed`。未消耗且业务已交付时，用刚查到的回执和同一消耗编号继续确认。消耗回执中的 `OperationId` 始终是购买编号。报价和回执仅供当前连接使用，重连后重新读取。
+
+### 浏览器授权
+
+在支持应用授权的站点进入开发者中心，提交应用和所需权限，审核通过后使用分配的客户端编号。以下为独立示例，需配置站点根地址 `HOLA_BASE_URL` 和应用编号 `HOLA_CLIENT_ID`。请在用户点击登录后发起授权。
+
+```cs
+using Hola.Sdk;
+
+var site = Environment.GetEnvironmentVariable("HOLA_BASE_URL")
+    ?? throw new InvalidOperationException("请配置 HOLA_BASE_URL");
+var id = Environment.GetEnvironmentVariable("HOLA_CLIENT_ID")
+    ?? throw new InvalidOperationException("请配置 HOLA_CLIENT_ID");
+var auth = new HolaOAuth(site, id);
+using var app = await auth.LoginAsync(["profile", "wallet.read"]);
+var me = await app.MeAsync();
+long balance = await app.Wallet.BalanceAsync();
+Console.WriteLine($"{me.Name}，当前余额 {balance}");
+```
+
+只需账号标识和名称时，使用 `await auth.LoginAsync()`，默认只申请 `profile`，通过 `me.Id` 和 `me.Name` 读取。查询余额另需 `wallet.read`，底层对应 `await app.Api.Wallet.ReadBalanceAsync()`。两层均只支持获准的资料和余额简查。账单、聊天、支付等接口需要另行使用个人令牌。
+
+- 默认打开系统浏览器，临时监听本机 `http://127.0.0.1:<端口>/oauth/callback`，最多等待 3 分钟。SDK 处理 PKCE、回调核对和授权码兑换。宿主需要自行启动浏览器时，可在构造器中传入 `openBrowser`，参数为授权地址和取消令牌，返回 `Task`。不要记录授权地址或回调内容。
+- `using` 结束时释放本机连接和凭据，不会撤销网站授权。凭据只保存在内存，重新启动后再登录。用户主动断开时调用 `await app.RevokeAsync()`，也可在网站账号设置的应用授权列表中撤销。
+- 同一 `app` 可并发读取。访问令牌临近到期时，SDK 会等已发出的读取完成后再续期。取消等待不会消耗刷新凭据。授权码兑换、续期和撤销都不会自动重放。
+- 站点明确因限流未受理续期或撤销时，`HolaOAuthException.Code` 为 `rate_limited`，可等待 `RetryAfter` 后用原 `app` 手动重试。若续期受限，可再次读取。若撤销受限，SDK 仅保留撤销所需的凭据，只能再次调用 `RevokeAsync()`，读取会抛出 `login_required`。续期或撤销结果未确认时，请在网站核对授权，继续使用需重新登录。
+- `HolaOAuthException.Code` 为 `access_denied` 表示用户取消，`insufficient_scope` 表示本次授权不包含该操作，`login_required` 或 `invalid_grant` 需要重新登录。资源请求仍可抛出 `HolaApiException`。取消或超时可抛出 `OperationCanceledException`。个人令牌实例调用 `MeAsync` 或 `RevokeAsync` 会抛出 `InvalidOperationException`。
+
+### 个人 API 令牌
 
 在开发者中心创建个人 API 令牌，仅授予所用模块的权限。例如，查询余额需要 `fruit`，创建和查询收款订单需要 `collections`。将站点根地址和令牌原文通过环境变量或密钥服务提供给应用。避免将令牌放入分发给用户的客户端、源码或日志。
 

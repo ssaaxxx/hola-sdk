@@ -5898,6 +5898,22 @@ public sealed class SkinDrawEntry
     /// <summary>按抽取顺序排列的结果，一次十连包含十项。</summary>
     [JsonPropertyName("prizes")]
     public required SkinShopReceiptPrizesItem[] Prizes { get; init; }
+    /// <summary>这笔抽卡结束时的印章余额，早期记录可能没有此项。</summary>
+    [JsonPropertyName("stamps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptStamps? Stamps { get; init; }
+    /// <summary>这笔抽卡结束时的碎屑余额和规则，早期记录可能没有此项。</summary>
+    [JsonPropertyName("shards")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptShards? Shards { get; init; }
+    /// <summary>原单是否选择抽后确认回礼。历史订单可能没有此项。</summary>
+    [JsonPropertyName("chooseGifts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ChooseGifts { get; init; }
+    /// <summary>回礼确认回执。是否仍需确认以商城的 pendingDraw 为准。</summary>
+    [JsonPropertyName("gifts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinGiftReceipt? Gifts { get; init; }
 }
 
 /// <summary>SkinDrawHistory</summary>
@@ -5918,6 +5934,51 @@ public sealed class SkinDrawHistory
     /// <summary>结果总页数。</summary>
     [JsonPropertyName("totalPages")]
     public required long TotalPages { get; init; }
+}
+
+/// <summary>SkinGiftOrder</summary>
+public sealed class SkinGiftOrder
+{
+    /// <summary>本次确认回礼独立生成的非全零 32 位小写十六进制编号，须与原抽卡编号不同。重试复用原编号和选择。</summary>
+    [JsonPropertyName("operationId")]
+    public required string OperationId { get; init; }
+    /// <summary>待处理抽卡的 operationId，使用不带连字符的 32 位小写十六进制格式。重试保持不变。</summary>
+    [JsonPropertyName("drawOperationId")]
+    public required string DrawOperationId { get; init; }
+    /// <summary>要折价的 prizes 数组下标，首项为 0，不能重复或指定装扮。空数组表示全部入库。</summary>
+    [JsonPropertyName("exchange")]
+    public required long[] Exchange { get; init; }
+}
+
+/// <summary>SkinGiftReceipt</summary>
+public sealed class SkinGiftReceipt
+{
+    /// <summary>确认回礼的操作编号，按 UUID 值核对。</summary>
+    [JsonPropertyName("operationId")]
+    public required Guid OperationId { get; init; }
+    /// <summary>已结算回礼对应的原抽卡编号，按 UUID 值核对。</summary>
+    [JsonPropertyName("drawOperationId")]
+    public required Guid DrawOperationId { get; init; }
+    /// <summary>实际折价的奖品下标，按升序排列，从 0 开始。</summary>
+    [JsonPropertyName("exchange")]
+    public required long[] Exchange { get; init; }
+    /// <summary>逐份折价向下取整后合计入账的果果数，全部入库时为 0。</summary>
+    [JsonPropertyName("credit")]
+    public required long Credit { get; init; }
+    /// <summary>处理该笔回礼后的果果余额。</summary>
+    [JsonPropertyName("balance")]
+    public required long Balance { get; init; }
+}
+
+/// <summary>SkinRedemption</summary>
+public sealed class SkinRedemption
+{
+    /// <summary>本次兑换的非全零 32 位小写十六进制编号。与该账号商城下单共用去重范围。重试使用原编号和款式。</summary>
+    [JsonPropertyName("operationId")]
+    public required string OperationId { get; init; }
+    /// <summary>未拥有的装扮标识。服务端根据品质扣除碎屑或同品质印章。</summary>
+    [JsonPropertyName("skin")]
+    public required string Skin { get; init; }
 }
 
 /// <summary>SkinShopOrder</summary>
@@ -5941,6 +6002,33 @@ public sealed class SkinShopOrder
     [JsonPropertyName("pool")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Pool { get; init; }
+    /// <summary>仅抽卡可设为 true，先查看结果再确认入库或折价。省略或 false 直接入库，不能事后折价。</summary>
+    [JsonPropertyName("chooseGifts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ChooseGifts { get; init; }
+    /// <summary>可选的确认页快照。若提交时已变化，拒绝新订单。重试保留原始值，旧调用可省略。</summary>
+    [JsonPropertyName("expected")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopOrderExpected? Expected { get; init; }
+}
+
+/// <summary>可选的确认页快照。若提交时已变化，拒绝新订单。重试保留原始值，旧调用可省略。</summary>
+public sealed class SkinShopOrderExpected
+{
+    /// <summary>确认页展示的扣款前果果余额。</summary>
+    [JsonPropertyName("balance")]
+    public required long Balance { get; init; }
+    /// <summary>本单果果总价，十连传十抽合计。</summary>
+    [JsonPropertyName("cost")]
+    public required long Cost { get; init; }
+    /// <summary>抽卡时必填，传入确认时 pity.legendaryRemaining，直购省略。</summary>
+    [JsonPropertyName("legendaryRemaining")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? LegendaryRemaining { get; init; }
+    /// <summary>抽卡时必填，传入确认时 pity.mythicRemaining，直购省略。</summary>
+    [JsonPropertyName("mythicRemaining")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? MythicRemaining { get; init; }
 }
 
 /// <summary>SkinShopReceipt</summary>
@@ -5949,7 +6037,7 @@ public sealed class SkinShopReceipt
     /// <summary>本次结算的操作编号，可与请求对应。回执保留带连字符的 UUID，按 UUID 值核对，不要改写原请求。</summary>
     [JsonPropertyName("operationId")]
     public required Guid OperationId { get; init; }
-    /// <summary>直购或抽取的订单类型。</summary>
+    /// <summary>purchase 直购、draw 抽卡、redeem 装扮兑换。</summary>
     [JsonPropertyName("kind")]
     public required string Kind { get; init; }
     /// <summary>本次扣除的果果数，尚未减去 refund。</summary>
@@ -5965,6 +6053,61 @@ public sealed class SkinShopReceipt
     [JsonPropertyName("refund")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Refund { get; init; }
+    /// <summary>原请求附带的确认页快照。未传或兑换时为空。</summary>
+    [JsonPropertyName("expected")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopOrderExpected? Expected { get; init; }
+    /// <summary>本单完成时的保底进度，历史订单或直购可为空。</summary>
+    [JsonPropertyName("pity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptPity? Pity { get; init; }
+    /// <summary>本单完成时的印章余额，历史订单或直购可为空。</summary>
+    [JsonPropertyName("stamps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptStamps? Stamps { get; init; }
+    /// <summary>本单完成时的碎屑余额和规则，历史订单或直购可为空。</summary>
+    [JsonPropertyName("shards")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptShards? Shards { get; init; }
+    /// <summary>本单是否选择抽后确认回礼。重试返回原值，不代表回礼仍待确认。</summary>
+    [JsonPropertyName("chooseGifts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ChooseGifts { get; init; }
+}
+
+/// <summary>本单完成时的保底进度，历史订单或直购可为空。</summary>
+public sealed class SkinShopReceiptPity
+{
+    /// <summary>两次传说或以上之间的最大抽数。</summary>
+    [JsonPropertyName("legendaryLimit")]
+    public required long LegendaryLimit { get; init; }
+    /// <summary>两次神话之间的最大抽数。</summary>
+    [JsonPropertyName("mythicLimit")]
+    public required long MythicLimit { get; init; }
+    /// <summary>传说或以上档独立剩余抽数，含下一抽。若神话更早保底，则两档一起重置。</summary>
+    [JsonPropertyName("legendaryRemaining")]
+    public required long LegendaryRemaining { get; init; }
+    /// <summary>最多再抽几次必出神话，含下一抽。</summary>
+    [JsonPropertyName("mythicRemaining")]
+    public required long MythicRemaining { get; init; }
+    /// <summary>传说权重首次增加的抽次，从 1 开始。</summary>
+    [JsonPropertyName("legendaryBoostStart")]
+    public required long LegendaryBoostStart { get; init; }
+    /// <summary>神话权重首次增加的抽次，从 1 开始。</summary>
+    [JsonPropertyName("mythicBoostStart")]
+    public required long MythicBoostStart { get; init; }
+    /// <summary>加速阶段传说每抽增加的权重，分母为 rates.scale。</summary>
+    [JsonPropertyName("legendaryStep")]
+    public required long LegendaryStep { get; init; }
+    /// <summary>加速阶段神话每抽增加的权重，分母为 rates.scale。</summary>
+    [JsonPropertyName("mythicStep")]
+    public required long MythicStep { get; init; }
+    /// <summary>下一抽恰好为传说的权重，已计入加速与保底，分母为 rates.scale。</summary>
+    [JsonPropertyName("nextLegendary")]
+    public required long NextLegendary { get; init; }
+    /// <summary>下一抽为神话的实际权重，已计入加速与保底，分母为 rates.scale。</summary>
+    [JsonPropertyName("nextMythic")]
+    public required long NextMythic { get; init; }
 }
 
 /// <summary>SkinShopReceiptPrizesItem</summary>
@@ -6023,6 +6166,41 @@ public sealed class SkinShopReceiptPrizesItem
     [JsonPropertyName("refund")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Refund { get; init; }
+    /// <summary>这份回礼可折价的果果数，按整份计算。仅原单还在 pendingDraw 时可选择。</summary>
+    [JsonPropertyName("exchangeValue")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ExchangeValue { get; init; }
+}
+
+/// <summary>本单完成时的碎屑余额和规则，历史订单或直购可为空。</summary>
+public sealed class SkinShopReceiptShards
+{
+    /// <summary>可用碎屑份数，稀有和史诗共用。</summary>
+    [JsonPropertyName("balance")]
+    public required long Balance { get; init; }
+    /// <summary>兑换一款稀有装扮所需的碎屑份数。</summary>
+    [JsonPropertyName("rareCost")]
+    public required long RareCost { get; init; }
+    /// <summary>兑换一款史诗装扮所需的碎屑份数。</summary>
+    [JsonPropertyName("epicCost")]
+    public required long EpicCost { get; init; }
+    /// <summary>每抽发放的碎屑份数，包括抽到装扮时。</summary>
+    [JsonPropertyName("perDraw")]
+    public required long PerDraw { get; init; }
+}
+
+/// <summary>本单完成时的印章余额，历史订单或直购可为空。</summary>
+public sealed class SkinShopReceiptStamps
+{
+    /// <summary>可用传说印章数。</summary>
+    [JsonPropertyName("legendary")]
+    public required long Legendary { get; init; }
+    /// <summary>可用神话印章数。</summary>
+    [JsonPropertyName("mythic")]
+    public required long Mythic { get; init; }
+    /// <summary>兑换一款装扮所需的同品质印章数。</summary>
+    [JsonPropertyName("cost")]
+    public required long Cost { get; init; }
 }
 
 /// <summary>SkinShopView</summary>
@@ -6046,6 +6224,66 @@ public sealed class SkinShopView
     /// <summary>卡面与头像的解锁和装备状态。</summary>
     [JsonPropertyName("personalization")]
     public required SkinShopViewPersonalization Personalization { get; init; }
+    /// <summary>本账号共用的保底进度及下一抽实际权重。</summary>
+    [JsonPropertyName("pity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptPity? Pity { get; init; }
+    /// <summary>当前可用印章和同品质兑换成本。</summary>
+    [JsonPropertyName("stamps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptStamps? Stamps { get; init; }
+    /// <summary>当前可用碎屑、每抽份数及稀有和史诗的兑换成本。</summary>
+    [JsonPropertyName("shards")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptShards? Shards { get; init; }
+    /// <summary>唯一一笔仍需确认回礼的抽卡回执。确认后清空，原抽卡回执中的余额与进度仅反映抽取当时。</summary>
+    [JsonPropertyName("pendingDraw")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopViewPendingDraw? PendingDraw { get; init; }
+}
+
+/// <summary>唯一一笔仍需确认回礼的抽卡回执。确认后清空，原抽卡回执中的余额与进度仅反映抽取当时。</summary>
+public sealed class SkinShopViewPendingDraw
+{
+    /// <summary>本次结算的操作编号，可与请求对应。回执保留带连字符的 UUID，按 UUID 值核对，不要改写原请求。</summary>
+    [JsonPropertyName("operationId")]
+    public required Guid OperationId { get; init; }
+    /// <summary>purchase 直购、draw 抽卡、redeem 装扮兑换。</summary>
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    /// <summary>本次扣除的果果数，尚未减去 refund。</summary>
+    [JsonPropertyName("cost")]
+    public required long Cost { get; init; }
+    /// <summary>支付并计入退款后的果果余额。</summary>
+    [JsonPropertyName("balance")]
+    public required long Balance { get; init; }
+    /// <summary>本次获得的款式或回礼。</summary>
+    [JsonPropertyName("prizes")]
+    public required SkinShopReceiptPrizesItem[] Prizes { get; init; }
+    /// <summary>重复奖品共返还的果果数，实际净扣款为 cost 减 refund。</summary>
+    [JsonPropertyName("refund")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Refund { get; init; }
+    /// <summary>原请求附带的确认页快照。未传或兑换时为空。</summary>
+    [JsonPropertyName("expected")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopOrderExpected? Expected { get; init; }
+    /// <summary>本单完成时的保底进度，历史订单或直购可为空。</summary>
+    [JsonPropertyName("pity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptPity? Pity { get; init; }
+    /// <summary>本单完成时的印章余额，历史订单或直购可为空。</summary>
+    [JsonPropertyName("stamps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptStamps? Stamps { get; init; }
+    /// <summary>本单完成时的碎屑余额和规则，历史订单或直购可为空。</summary>
+    [JsonPropertyName("shards")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptShards? Shards { get; init; }
+    /// <summary>本单是否选择抽后确认回礼。重试返回原值，不代表回礼仍待确认。</summary>
+    [JsonPropertyName("chooseGifts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ChooseGifts { get; init; }
 }
 
 /// <summary>卡面与头像的解锁和装备状态。</summary>
@@ -6112,10 +6350,10 @@ public sealed class SkinShopViewRates
     /// <summary>用于换算神话和传说概率的总权重。</summary>
     [JsonPropertyName("scale")]
     public required long Scale { get; init; }
-    /// <summary>所有神话款式的合计权重，除以 scale 得到概率。</summary>
+    /// <summary>神话的基础权重，除以 scale 得到基础概率。</summary>
     [JsonPropertyName("mythic")]
     public required long Mythic { get; init; }
-    /// <summary>所有传说款式的合计权重，除以 scale 得到概率。</summary>
+    /// <summary>传说的基础权重，除以 scale 得到基础概率。</summary>
     [JsonPropertyName("legendary")]
     public required long Legendary { get; init; }
     /// <summary>回礼中分到种子的百分比，其余分到鱼饵。</summary>
@@ -6136,6 +6374,10 @@ public sealed class SkinShopViewRates
     /// <summary>抽中重复传说款式时返还的果果数。</summary>
     [JsonPropertyName("legendaryDuplicateRefund")]
     public required long LegendaryDuplicateRefund { get; init; }
+    /// <summary>回礼折价百分比，每份单独计算并向下取整。</summary>
+    [JsonPropertyName("giftExchangePercent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? GiftExchangePercent { get; init; }
 }
 
 /// <summary>UserProfileView</summary>
@@ -6282,6 +6524,9 @@ public sealed class UserProfileView
 [JsonSerializable(typeof(SendMessageBody))]
 [JsonSerializable(typeof(SetReactionBody))]
 [JsonSerializable(typeof(SkinDrawHistory))]
+[JsonSerializable(typeof(SkinGiftOrder))]
+[JsonSerializable(typeof(SkinGiftReceipt))]
+[JsonSerializable(typeof(SkinRedemption))]
 [JsonSerializable(typeof(SkinShopOrder))]
 [JsonSerializable(typeof(SkinShopReceipt))]
 [JsonSerializable(typeof(SkinShopView))]

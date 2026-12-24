@@ -72,6 +72,28 @@ def installed_test(work, packages, version, dll):
       <ItemGroup><PackageReference Include="Hola.Sdk" Version="[{version}]" /></ItemGroup>
     </Project>""", encoding="utf-8")
     (app / "Program.cs").write_text("""
+if (typeof(Hola.Sdk.HolaPlatform).GetMethod("ConnectAsync") is null ||
+    typeof(Hola.Sdk.HolaOAuth).GetMethod("LoginAsync") is null)
+    throw new System.Exception("Desktop authorization entry point missing");
+// Compile the consumer-facing calls without opening a real Chat connection.
+_ = (System.Func<Hola.Sdk.HolaPlatform, System.Threading.Tasks.Task>)(async platform =>
+{
+    var save = await platform.Cloud.LoadAsync("main");
+    await platform.Cloud.SaveAsync("main", new byte[] { 1 }, expectedVersion: save?.Version ?? "");
+    await platform.Achievements.ReportAsync("travel", 3, 5);
+    await platform.Achievements.UnlockAsync("travel", target: 5);
+    var score = await platform.Leaderboards.SubmitAsync("distance", 42);
+    await platform.Leaderboards.GetAsync("distance", audience: "friends", season: score.Season);
+    await platform.Share.AppAsync();
+    await platform.Share.InviteAsync("join");
+    await platform.Share.ResultAsync("42");
+    var product = await platform.Store.GetAsync("star_train");
+    var purchase = await platform.Store.PurchaseAsync(product, operationId: System.Guid.NewGuid().ToString("N"));
+    var receipt = await platform.Store.GetOrderAsync(purchase.OperationId);
+    if (purchase.Paid && receipt is { Consumed: false, Product.Kind: "consumable" })
+        await platform.Store.ConsumeAsync(receipt, operationId: System.Guid.NewGuid().ToString("N"));
+    await foreach (var owned in platform.Store.OwnedAsync()) _ = owned.OrderId;
+});
 using var app = new Hola.Sdk.HolaApp(args[0], "fixture");
 var client = app.Api;
 if (await client.Conversations.GetUnreadCountAsync() != 8) throw new System.Exception("Unexpected count");
@@ -94,19 +116,37 @@ System.Console.WriteLine(Hola.Sdk.HolaClient.ApiVersion);
         url = f"http://127.0.0.1:{server.server_port}/site"
         try:
             run(*PY, "-c", """
-import asyncio, sys, pathlib
+import asyncio, contextlib, sys, pathlib
 sys.path.insert(0, sys.argv[1])
 import hola_sdk
 assert pathlib.Path(hola_sdk.__file__).resolve().is_relative_to(sys.argv[1])
+assert callable(hola_sdk.HolaPlatform.connect) and callable(hola_sdk.AsyncHolaPlatform.connect)
+assert callable(hola_sdk.HolaOAuth.login) and callable(hola_sdk.AsyncHolaOAuth.login)
+assert hola_sdk.Achievement and hola_sdk.AchievementReceipt and hola_sdk.CloudReceipt
+assert hola_sdk.CloudSlot and hola_sdk.CloudSave and hola_sdk.Leaderboard and hola_sdk.AppLeaderboardEntry
+assert hola_sdk.StoreProduct and hola_sdk.StorePurchase and hola_sdk.StoreReceipt
+assert hola_sdk.ScoreReceipt("2" * 32, "distance", 42, 42, "2026-06", 42).best_score == 42
+class StoreFixture:
+    def exchange(self, command, **kwargs):
+        assert command == "store_get" and kwargs["sku"] == "star_train"
+        return contextlib.nullcontext({"v": 1, "product": {"sku": "star_train", "name": "Theme",
+                                       "kind": "permanent", "price": 30, "revision": "1" * 32}})
+
 with hola_sdk.HolaApp(sys.argv[2], "fixture") as app:
     client = app.api
     assert isinstance(client, hola_sdk.HolaClient)
+    store = hola_sdk.HolaPlatform(app, StoreFixture(), None).store
+    assert store.get("star_train").price == 30
+    assert all(callable(getattr(store, name)) for name in ("purchase", "get_order", "consume", "owned"))
     assert client.conversations.get_unread_count() == 8
     assert app.wallet.balance() == 42
 async def probe():
     async with hola_sdk.AsyncHolaApp(sys.argv[2], "fixture") as app:
         client = app.api
         assert isinstance(client, hola_sdk.AsyncHolaClient)
+        store = hola_sdk.AsyncHolaPlatform(app, StoreFixture(), None).store
+        assert (await store.get("star_train")).price == 30
+        assert all(callable(getattr(store, name)) for name in ("purchase", "get_order", "consume", "owned"))
         assert await client.conversations.get_unread_count() == 8
         assert await app.wallet.balance() == 42
 asyncio.run(probe())

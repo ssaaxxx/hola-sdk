@@ -3,7 +3,7 @@ namespace Hola.Sdk;
 /// <summary>以业务对象操作一个站点和账号。所有操作与 Api 共享客户端和连接池。</summary>
 public sealed class HolaApp : IDisposable
 {
-    /// <summary>完整的个人令牌接口。由 HolaApp 管理生命周期，无需单独释放。</summary>
+    /// <summary>底层资源接口。应用授权仍受所授权限限制。由 HolaApp 管理生命周期。</summary>
     public HolaClient Api { get; }
     /// <summary>打开与浏览会话。</summary>
     public ChatOperations Chats { get; }
@@ -24,8 +24,11 @@ public sealed class HolaApp : IDisposable
     /// <param name="timeout">单次请求超时，默认 100 秒。</param>
     /// <param name="maxReadRetries">读取的额外尝试次数，0～3，默认 0。写入和流式下载不会自动重试。</param>
     public HolaApp(string baseUrl, string token, TimeSpan? timeout = null, int maxReadRetries = 0)
+        : this(new HolaClient(baseUrl, token, timeout, maxReadRetries)) { }
+
+    internal HolaApp(HolaClient client)
     {
-        Api = new HolaClient(baseUrl, token, timeout, maxReadRetries);
+        Api = client;
         Chats = new(Api);
         Users = new(Api);
         Wallet = new(Api.Wallet);
@@ -33,6 +36,14 @@ public sealed class HolaApp : IDisposable
         Farm = new(Api.Farm);
         Notifications = new(Api.Notifications);
     }
+
+    /// <summary>读取本次应用授权的用户标识和名称。仅适用于 HolaOAuth 登录的应用。</summary>
+    public Task<HolaIdentity> MeAsync(CancellationToken cancellationToken = default) =>
+        Api.MeAsync(cancellationToken);
+
+    /// <summary>撤销本次应用授权。适用于用户主动断开应用，单纯退出程序只需 Dispose。</summary>
+    public Task RevokeAsync(CancellationToken cancellationToken = default) =>
+        Api.RevokeAsync(cancellationToken);
 
     /// <inheritdoc/>
     public void Dispose() => Api.Dispose();
