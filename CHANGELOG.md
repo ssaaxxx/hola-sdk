@@ -1,5 +1,28 @@
 # Hola SDK 变更记录
 
+## 1.4.0
+
+- API 契约日期同步至 2026-12-25。个人令牌和已授予的应用权限不会自动扩大。
+- Windows 应用中心新增 Python 同步、异步及 C# 内购接口。已上架第三方应用可读取商品、请求用户在 Hola Chat 确认购买、查询订单、恢复永久商品和未消耗订单、确认消耗。需支持内购的桌面端与站点。内购请求不自动重试。
+- `HolaPlatform` 新增 `cloud.save`、`achievements` 和 `leaderboards` 三项可选权限，支持按版本保存二进制进度、上报成就和查询全站或好友榜。新增由用户确认的应用、邀请和战绩分享。
+- Windows 应用可通过 Python 的 `HolaPlatform`、`AsyncHolaPlatform` 或 C# 的 `HolaPlatform` 连接已登录的 Hola Chat，由用户确认授权。支持读取本人资料、更新动态、暂停和恢复计时、查询本次和本机累计时长。使用 `platform.app` 或 `platform.App` 可复用应用授权。
+- Python 的 `HolaOAuth`、`AsyncHolaOAuth` 和 C# 的 `HolaOAuth` 支持在系统浏览器登录已审核的桌面应用。默认读取本人账号标识和名称，额外申请 `wallet.read` 可查询果果余额。
+- SDK 处理本机临时回调、PKCE、凭据轮换和撤销。凭据只在内存中使用。用户拒绝或授权失效后，应用可引导用户再次登录。
+- 新入口要求站点支持第三方桌面应用授权。个人令牌接口从 102 个增至 104 个，原调用方式和 C# 程序集版本保持不变。
+- 皮肤商城增加保底、碎屑和印章余额。新版站点重复抽中装扮时发同品质印章，旧回执保留原返还。直购和抽卡可选传 `expected`，防止确认时的余额、总价或保底进度过期。抽卡默认直接入库，选择抽后处理回礼时用 `skins.settle_gifts` 或 `Skins.SettleGiftsAsync` 确认。`skins.redeem` 和 `Skins.RedeemAsync` 支持用碎屑兑换稀有或史诗装扮，或用同品质印章兑换传说或神话装扮。
+
+## 1.3.3
+
+Python 的 `API_VERSION` 和 C# 的 `HolaClient.ApiVersion` 同步到 2026-12-23。新增的应用授权列表仅适用于网页和桌面聊天会话，个人令牌的 102 个操作和调用方式保持不变，现有应用无需升级。
+
+## 1.3.2
+
+Python 的 `API_VERSION` 和 C# 的 `HolaClient.ApiVersion` 同步到 2026-12-22。新增的果果号云存档接口仅接受桌面会话。个人令牌的 102 个操作和调用方式保持不变，现有应用无需升级。
+
+## 1.3.1
+
+Python 的 `API_VERSION` 和 C# 的 `HolaClient.ApiVersion` 同步到 2026-12-21。此次契约变化仅涉及网站管理接口，个人令牌的 102 个操作和调用方式不变，无需升级。
+
 ## 1.3.0
 
 Python 和 C# 新增高层入口 `HolaApp`，Python 另有 `AsyncHolaApp`。通过 `app.api` 或 `app.Api` 使用同一连接上的原客户端。已有的单接口方法、参数、默认行为和 C# 程序集标识保持不变，无需迁移。

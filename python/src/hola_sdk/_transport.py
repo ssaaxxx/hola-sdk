@@ -11,12 +11,14 @@ import select
 import socket
 import threading
 import time
+from contextlib import nullcontext
 from contextvars import ContextVar
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote, unquote, urlencode, urlsplit
 from typing import Any, Self, TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from ._oauth import _Session
     from ._streams import _Transfer
 
 
@@ -39,6 +41,26 @@ class HolaCancelledError(HolaError):
     """调用方停止了传输。需核对原操作是否已经生效。"""
 
     category = "cancelled"
+
+
+class HolaOAuthError(HolaError):
+    """授权、续期或撤销失败。code 为本地错误或站点返回的标准错误。"""
+
+    def __init__(self, code: str, message: str, *, retry_after: int | None = None):
+        self.code = code
+        self.retry_after = retry_after
+        self.category = {"access_denied": "cancelled", "insufficient_scope": "permission",
+                         "rate_limited": "rate_limit", "invalid_response": "invalid_response",
+                         "share_outcome_unknown": "unconfirmed", "store_outcome_unknown": "unconfirmed",
+                         "store_conflict": "conflict", "store_unavailable": "unavailable"}.get(code, "authentication")
+        super().__init__(message)
+
+
+def _json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("授权响应包含重复字段")
+    return obj
 
 
 def _remaining() -> float | None:
@@ -121,7 +143,9 @@ def _site(base_url: str) -> tuple[str, str, int | None, str]:
     if not host or url.username is not None or "%" in url.netloc or port == 0 or url.netloc.endswith(":"):
         raise ValueError("base_url 需要有效的站点主机和端口，不能携带登录信息")
     try:
-        local = ipaddress.ip_address(host).is_loopback
+        address = ipaddress.ip_address(host)
+        local = address.is_loopback
+        host = str(address)
     except ValueError:
         local = host == "localhost"
         host = host.encode("idna").decode("ascii")
@@ -147,17 +171,30 @@ def _query(values: dict[str, object]) -> str:
                       for name, value in values.items() if value is not None})
 
 
+def _connection(scheme: str, host: str, port: int | None, timeout: float | None) -> http.client.HTTPConnection:
+    connect = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+    # An unbracketed IPv6 host with no explicit port is parsed again as host:port.
+    connection = connect(host, port or connect.default_port, timeout=timeout)
+    connection.set_debuglevel(0)
+    return connection
+
+
+def _validate_options(timeout: float | None, max_read_retries: int) -> None:
+    if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+        raise ValueError("timeout 必须是正数或 None")
+    if type(max_read_retries) is not int or not 0 <= max_read_retries <= 3:
+        raise ValueError("max_read_retries 必须为 0 至 3 之间的整数")
+
+
 class _Transport:
     def __init__(self, base_url: str, token: str, *, timeout: float | None = 60, max_read_retries: int = 0):
         """timeout 限制单次阻塞操作。max_read_retries 允许普通 GET 额外重试 0 到 3 次。"""
         self._scheme, self._host, self._port, self._prefix = _site(base_url)
         if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
             raise ValueError("请传入个人 API 令牌原文，省略 Bearer 前缀")
-        if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
-            raise ValueError("timeout 必须是正数或 None")
-        if type(max_read_retries) is not int or not 0 <= max_read_retries <= 3:
-            raise ValueError("max_read_retries 必须为 0 至 3 之间的整数")
+        _validate_options(timeout, max_read_retries)
         self._token = token
+        self._oauth: _Session | None = None
         self._timeout = timeout
         self._max_read_retries = max_read_retries
         self._root = base_url.rstrip("/")
@@ -200,10 +237,7 @@ class _Transport:
             except (OSError, ValueError):
                 pass
             idle.close()
-        connect = http.client.HTTPSConnection if self._scheme == "https" else http.client.HTTPConnection
-        connection = connect(self._host, self._port, timeout=timeout)
-        connection.set_debuglevel(0)
-        return connection
+        return _connection(self._scheme, self._host, self._port, timeout)
 
     def _release(self, connection: http.client.HTTPConnection, reusable: bool) -> None:
         # Limit only idle connections. A slow stream never blocks other requests.
@@ -214,10 +248,11 @@ class _Transport:
                     return
         connection.close()
 
-    def _redact(self, text: str | None) -> str | None:
-        return text.replace(self._token, "***") if text else None
+    @staticmethod
+    def _redact(text: str | None, token: str) -> str | None:
+        return text.replace(token, "***") if text else None
 
-    def _api_error(self, response: http.client.HTTPResponse, data: bytes) -> HolaApiError:
+    def _api_error(self, response: http.client.HTTPResponse, data: bytes, token: str) -> HolaApiError:
         try:
             payload = json.loads(data)
         except (ValueError, RecursionError):
@@ -227,14 +262,14 @@ class _Transport:
             text = payload.get(name) if isinstance(payload, dict) else None
             if not isinstance(text, str) or not text:
                 text = fallback
-            return self._redact(text)
+            return self._redact(text, token)
 
         submitted = payload.get("submitted") if isinstance(payload, dict) else None
         return HolaApiError(
             response.status, code=field("code"), message=field("message") or "请求未成功",
             request_id=field("requestId", response.getheader("X-Request-Id")),
             error_field=field("errorField"),
-            retry_after=(self._redact(response.getheader("Retry-After")) or "")
+            retry_after=(self._redact(response.getheader("Retry-After"), token) or "")
             if "Retry-After" in response.headers else None,
             submitted=submitted if isinstance(submitted, bool) else None,
         )
@@ -243,10 +278,12 @@ class _Transport:
                  body: object = None, content_type: str | None = None,
                  accept: str = "application/json", statuses: tuple[int, ...] = (200,),
                  array: bool = False, transfer: _Transfer | None = None) -> Any:
+        if self._oauth:
+            self._oauth.check_route(method, path)
         target = self._prefix + path
         if query and (encoded := _query(query)):
             target += "?" + encoded
-        headers = {"Authorization": "Bearer " + self._token, "Accept": accept}
+        headers = {"Accept": accept}
         data: Any = None
         if content_type is not None:
             headers["Content-Type"] = content_type
@@ -269,29 +306,33 @@ class _Transport:
         for attempt in range(retries + 1):
             if transfer is not None:
                 transfer.check()
-            try:
-                return self._exchange(method, target, data, headers, statuses, accept, array, transfer)
-            except (HolaApiError, HolaTransportError) as error:
-                if attempt == retries or (delay := _retry_delay(error, attempt)) is None:
-                    raise
+            # Rotation invalidates the old access token. Hold it until this attempt finishes.
+            with self._oauth.access() if self._oauth else nullcontext(self._token) as token:
+                headers["Authorization"] = "Bearer " + token
+                try:
+                    return self._exchange(method, target, data, headers, statuses, accept, array, transfer)
+                except (HolaApiError, HolaTransportError) as error:
+                    if attempt == retries or (delay := _retry_delay(error, attempt)) is None:
+                        raise
             _pause(delay)
 
     def _exchange(self, method: str, target: str, data: Any, headers: dict[str, str],
                   statuses: tuple[int, ...], accept: str, array: bool, transfer: _Transfer | None) -> Any:
         connection = self._connect()
+        token = headers["Authorization"][7:]
         reusable = False
         request_id = None
         try:
             connection.request(method, target, body=data, headers=headers)
             with connection.getresponse() as response:
-                request_id = self._redact(response.getheader("X-Request-Id"))
+                request_id = self._redact(response.getheader("X-Request-Id"), token)
                 if not 200 <= response.status < 300:
                     # The status and Retry-After still govern if an error body is interrupted.
                     try:
                         detail = response.read(64 * 1024)
                     except (OSError, http.client.HTTPException):
                         detail = b""
-                    raise self._api_error(response, detail)
+                    raise self._api_error(response, detail, token)
                 if response.status not in statuses:
                     raise HolaTransportError("成功响应的状态不符合 API 契约", request_id=request_id)
                 if response.status == 204:
@@ -311,7 +352,7 @@ class _Transport:
                 reusable = not response.will_close
                 if accept != "application/json":
                     return result
-                parsed = json.loads(result)
+                parsed = json.loads(result, object_pairs_hook=_json_object if self._oauth else None)
                 if not isinstance(parsed, list if array else dict):
                     raise HolaTransportError("JSON 响应的结构不符合 API 契约", request_id=request_id)
                 return parsed

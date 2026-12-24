@@ -1,9 +1,16 @@
-"""Hola 个人 API 令牌客户端。"""
+"""Hola 个人 API 令牌与应用授权客户端。"""
 
-from ._transport import HolaApiError, HolaCancelledError, HolaError, HolaTransportError
+from ._transport import HolaApiError, HolaCancelledError, HolaError, HolaOAuthError, HolaTransportError
 from .client import API_VERSION, HolaClient
 from .async_client import AsyncHolaClient
-from .app import AsyncHolaApp, HolaApp
+from .app import AsyncHolaApp, HolaApp, HolaIdentity
+from ._oauth import AsyncHolaOAuth, HolaOAuth
+from ._platform import AsyncHolaPlatform, HolaPlatform, HolaPlayStats
+from ._platform_store import StoreProduct, StorePurchase, StoreReceipt
+from ._platform_data import (
+    Achievement, AchievementReceipt, CloudSave, CloudSlot, CloudReceipt,
+    Leaderboard, AppLeaderboardEntry, ScoreReceipt,
+)
 from ._chat import AsyncChat, AsyncMessage, AsyncPreparedSend, AsyncUser, Chat, SentMessage, Message, PreparedSend, Sender, User
 from ._commerce import AsyncOrder, DailyTotals, Entry, Order
 from ._content import (
@@ -15,6 +22,11 @@ from ._operations import AsyncNotification, Notification
 
 __all__ = [
     "HolaApp", "AsyncHolaApp", "User", "AsyncUser", "DailyTotals",
+    "HolaOAuth", "AsyncHolaOAuth", "HolaOAuthError", "HolaIdentity",
+    "HolaPlatform", "AsyncHolaPlatform", "HolaPlayStats",
+    "StoreProduct", "StorePurchase", "StoreReceipt",
+    "Achievement", "AchievementReceipt", "CloudSave", "CloudSlot", "CloudReceipt",
+    "Leaderboard", "AppLeaderboardEntry", "ScoreReceipt",
     "API_VERSION", "HolaClient", "AsyncHolaClient", "HolaApiError", "HolaCancelledError",
     "HolaError", "HolaTransportError", "Chat", "AsyncChat", "Message", "AsyncMessage", "Sender",
     "SentMessage", "PreparedSend", "AsyncPreparedSend", "Order", "AsyncOrder", "Entry",

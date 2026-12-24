@@ -54,7 +54,7 @@ public sealed class HolaApiException : Exception
         new(response.StatusCode, "invalid_response", "响应与接口契约不符，请先核对原操作结果。", HeaderId(response, token));
 
     internal static async Task<HolaApiException> FromResponseAsync(HttpResponseMessage response, string token,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool delegated)
     {
         var retry = response.Headers.RetryAfter;
         var wait = retry?.Delta ?? retry?.Date - DateTimeOffset.UtcNow;
@@ -84,6 +84,7 @@ public sealed class HolaApiException : Exception
                 }
             }
             catch (JsonException) { /* Proxies may return an HTML error page. Keep the status and safe headers. */ }
+            catch (InvalidOperationException) when (delegated) { /* Invalid Unicode in delegated error text. */ }
         }
         return Fallback();
 

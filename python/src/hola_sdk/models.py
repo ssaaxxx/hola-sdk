@@ -1938,6 +1938,7 @@ SkinShopViewRates = TypedDict("SkinShopViewRates", {
     "maxGiftValue": str | int,
     "mythicDuplicateRefund": str | int,
     "legendaryDuplicateRefund": str | int,
+    "giftExchangePercent": NotRequired[str | int | None],
 })
 
 SkinShopViewGiftPoolItem = TypedDict("SkinShopViewGiftPoolItem", {
@@ -1955,6 +1956,7 @@ SkinShopViewGiftPoolItem = TypedDict("SkinShopViewGiftPoolItem", {
     "value": NotRequired[str | int],
     "maxQuantity": NotRequired[str | int | None],
     "refund": NotRequired[str | int],
+    "exchangeValue": NotRequired[str | int | None],
 })
 
 SkinShopViewPersonalizationCardSkinsItem = TypedDict("SkinShopViewPersonalizationCardSkinsItem", {
@@ -1980,6 +1982,53 @@ SkinShopViewPersonalization = TypedDict("SkinShopViewPersonalization", {
     "avatar": SkinShopViewPersonalizationAvatar,
 })
 
+SkinShopViewPity = TypedDict("SkinShopViewPity", {
+    "legendaryLimit": str | int,
+    "mythicLimit": str | int,
+    "legendaryRemaining": str | int,
+    "mythicRemaining": str | int,
+    "legendaryBoostStart": str | int,
+    "mythicBoostStart": str | int,
+    "legendaryStep": str | int,
+    "mythicStep": str | int,
+    "nextLegendary": str | int,
+    "nextMythic": str | int,
+})
+
+SkinShopViewStamps = TypedDict("SkinShopViewStamps", {
+    "legendary": str | int,
+    "mythic": str | int,
+    "cost": str | int,
+})
+
+SkinShopViewShards = TypedDict("SkinShopViewShards", {
+    "balance": str | int,
+    "rareCost": str | int,
+    "epicCost": str | int,
+    "perDraw": str | int,
+})
+
+SkinShopViewPendingDrawExpected = TypedDict("SkinShopViewPendingDrawExpected", {
+    "balance": str | int,
+    "cost": str | int,
+    "legendaryRemaining": NotRequired[str | int | None],
+    "mythicRemaining": NotRequired[str | int | None],
+})
+
+SkinShopViewPendingDraw = TypedDict("SkinShopViewPendingDraw", {
+    "operationId": str,
+    "kind": str,
+    "cost": str | int,
+    "balance": str | int,
+    "prizes": list[SkinShopViewGiftPoolItem],
+    "refund": NotRequired[str | int],
+    "expected": NotRequired[SkinShopViewPendingDrawExpected | None],
+    "pity": NotRequired[SkinShopViewPity | None],
+    "stamps": NotRequired[SkinShopViewStamps | None],
+    "shards": NotRequired[SkinShopViewShards | None],
+    "chooseGifts": NotRequired[bool | None],
+})
+
 SkinShopView = TypedDict("SkinShopView", {
     "balance": str | int,
     "wardrobe": ChatBubbleWardrobe,
@@ -1987,6 +2036,10 @@ SkinShopView = TypedDict("SkinShopView", {
     "giftPool": list[SkinShopViewGiftPoolItem],
     "bag": list[SkinShopViewGiftPoolItem],
     "personalization": SkinShopViewPersonalization,
+    "pity": NotRequired[SkinShopViewPity | None],
+    "stamps": NotRequired[SkinShopViewStamps | None],
+    "shards": NotRequired[SkinShopViewShards | None],
+    "pendingDraw": NotRequired[SkinShopViewPendingDraw | None],
 })
 
 SkinShopOrder = TypedDict("SkinShopOrder", {
@@ -1995,6 +2048,8 @@ SkinShopOrder = TypedDict("SkinShopOrder", {
     "count": NotRequired[str | int],
     "skin": NotRequired[str | None],
     "pool": NotRequired[str],
+    "chooseGifts": NotRequired[bool | None],
+    "expected": NotRequired[SkinShopViewPendingDrawExpected | None],
 })
 
 SkinShopReceipt = TypedDict("SkinShopReceipt", {
@@ -2004,6 +2059,25 @@ SkinShopReceipt = TypedDict("SkinShopReceipt", {
     "balance": str | int,
     "prizes": list[SkinShopViewGiftPoolItem],
     "refund": NotRequired[str | int],
+    "expected": NotRequired[SkinShopViewPendingDrawExpected | None],
+    "pity": NotRequired[SkinShopViewPity | None],
+    "stamps": NotRequired[SkinShopViewStamps | None],
+    "shards": NotRequired[SkinShopViewShards | None],
+    "chooseGifts": NotRequired[bool | None],
+})
+
+SkinGiftOrder = TypedDict("SkinGiftOrder", {
+    "operationId": str,
+    "drawOperationId": str,
+    "exchange": list[str | int],
+})
+
+SkinGiftReceipt = TypedDict("SkinGiftReceipt", {
+    "operationId": str,
+    "drawOperationId": str,
+    "exchange": list[str | int],
+    "credit": str | int,
+    "balance": str | int,
 })
 
 SkinDrawHistoryItem = TypedDict("SkinDrawHistoryItem", {
@@ -2011,6 +2085,10 @@ SkinDrawHistoryItem = TypedDict("SkinDrawHistoryItem", {
     "createdAt": str | None,
     "cost": str | int,
     "prizes": list[SkinShopViewGiftPoolItem],
+    "stamps": NotRequired[SkinShopViewStamps | None],
+    "shards": NotRequired[SkinShopViewShards | None],
+    "chooseGifts": NotRequired[bool | None],
+    "gifts": NotRequired[SkinGiftReceipt | None],
 })
 
 SkinDrawHistory = TypedDict("SkinDrawHistory", {
@@ -2019,6 +2097,11 @@ SkinDrawHistory = TypedDict("SkinDrawHistory", {
     "page": str | int,
     "pageSize": str | int,
     "totalPages": str | int,
+})
+
+SkinRedemption = TypedDict("SkinRedemption", {
+    "operationId": str,
+    "skin": str,
 })
 
 MessagingUnreadCount = TypedDict("MessagingUnreadCount", {

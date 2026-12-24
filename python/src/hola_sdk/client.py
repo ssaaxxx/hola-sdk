@@ -13,7 +13,7 @@ from ._streams import _Transfer
 from ._transport import _Transport, _segment
 from ._workflows import _payment_url, _statement_pages, _wait_for_payment
 
-API_VERSION = "2026-12-20"
+API_VERSION = "2026-12-25"
 
 
 class _Resource:
@@ -1243,6 +1243,8 @@ class Skins(_Resource):
         count: str | int | _Unset = _Unset.OMIT,
         skin: str | None | _Unset = _Unset.OMIT,
         pool: str | _Unset = _Unset.OMIT,
+        choose_gifts: bool | None | _Unset = _Unset.OMIT,
+        expected: models.SkinShopViewPendingDrawExpected | None | _Unset = _Unset.OMIT,
     ) -> models.SkinShopReceipt:
         """购买皮肤或结算典藏抽卡。POST /api/messaging/skin-shop/checkout（shop）。"""
         payload: models.SkinShopOrder = {"operationId": operation_id, "kind": kind}
@@ -1252,8 +1254,21 @@ class Skins(_Resource):
             payload["skin"] = skin
         if pool is not _Unset.OMIT:
             payload["pool"] = pool
+        if choose_gifts is not _Unset.OMIT:
+            payload["chooseGifts"] = choose_gifts
+        if expected is not _Unset.OMIT:
+            payload["expected"] = expected
         return cast(models.SkinShopReceipt, self._client._request(
             "POST", "/api/messaging/skin-shop/checkout",
+            body=payload,
+            content_type="application/json",
+        ))
+
+    def settle_gifts(self, *, operation_id: str, draw_operation_id: str, exchange: list[str | int]) -> models.SkinGiftReceipt:
+        """确认本次抽卡的回礼。POST /api/messaging/skin-shop/gifts（shop）。"""
+        payload: models.SkinGiftOrder = {"operationId": operation_id, "drawOperationId": draw_operation_id, "exchange": exchange}
+        return cast(models.SkinGiftReceipt, self._client._request(
+            "POST", "/api/messaging/skin-shop/gifts",
             body=payload,
             content_type="application/json",
         ))
@@ -1263,6 +1278,15 @@ class Skins(_Resource):
         return cast(models.SkinDrawHistory, self._client._request(
             "GET", "/api/messaging/skin-shop/history",
             query={"page": page},
+        ))
+
+    def redeem(self, *, operation_id: str, skin: str) -> models.SkinShopReceipt:
+        """用碎屑或印章兑换装扮。POST /api/messaging/skin-shop/redeem（shop）。"""
+        payload: models.SkinRedemption = {"operationId": operation_id, "skin": skin}
+        return cast(models.SkinShopReceipt, self._client._request(
+            "POST", "/api/messaging/skin-shop/redeem",
+            body=payload,
+            content_type="application/json",
         ))
 
 

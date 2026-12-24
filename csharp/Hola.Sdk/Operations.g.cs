@@ -7,7 +7,7 @@ namespace Hola.Sdk;
 public sealed partial class HolaClient
 {
     /// <summary>API 契约日期。</summary>
-    public const string ApiVersion = "2026-12-20";
+    public const string ApiVersion = "2026-12-25";
 
     private BadgesClient? badges;
     /// <summary>个人勋章（badges）。</summary>
@@ -944,12 +944,26 @@ public sealed partial class SkinsClient
     public Task<SkinShopReceipt> CheckoutAsync(SkinShopOrder request, CancellationToken cancellationToken = default) =>
         client.ReadAsync<SkinShopReceipt>(HttpMethod.Post, "api/messaging/skin-shop/checkout", cancellationToken, JsonBody(request));
 
+    /// <summary>确认本次抽卡的回礼</summary>
+    /// <remarks>POST /api/messaging/skin-shop/gifts · shop</remarks>
+    /// <param name="request">本次操作的请求参数。</param>
+    /// <param name="cancellationToken">取消等待本次请求。</param>
+    public Task<SkinGiftReceipt> SettleGiftsAsync(SkinGiftOrder request, CancellationToken cancellationToken = default) =>
+        client.ReadAsync<SkinGiftReceipt>(HttpMethod.Post, "api/messaging/skin-shop/gifts", cancellationToken, JsonBody(request));
+
     /// <summary>查询自己的抽卡历史</summary>
     /// <remarks>GET /api/messaging/skin-shop/history · shop</remarks>
     /// <param name="page">从 1 开始的页码，每页 5 条。十连抽按一笔记录计算。</param>
     /// <param name="cancellationToken">取消等待本次请求。</param>
     public Task<SkinDrawHistory> GetHistoryAsync(int? page = null, CancellationToken cancellationToken = default) =>
         client.ReadAsync<SkinDrawHistory>(HttpMethod.Get, "api/messaging/skin-shop/history" + Query(("page", page)), cancellationToken);
+
+    /// <summary>用碎屑或印章兑换装扮</summary>
+    /// <remarks>POST /api/messaging/skin-shop/redeem · shop</remarks>
+    /// <param name="request">本次操作的请求参数。</param>
+    /// <param name="cancellationToken">取消等待本次请求。</param>
+    public Task<SkinShopReceipt> RedeemAsync(SkinRedemption request, CancellationToken cancellationToken = default) =>
+        client.ReadAsync<SkinShopReceipt>(HttpMethod.Post, "api/messaging/skin-shop/redeem", cancellationToken, JsonBody(request));
 }
 
 /// <summary>通过 HolaClient.Wallet 调用。</summary>

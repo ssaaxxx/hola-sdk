@@ -178,7 +178,9 @@ class AsyncSkins(_AsyncResource[_sync.Skins]):
     equip_bubble = _async_method(_sync.Skins.equip_bubble)
     get_shop = _async_method(_sync.Skins.get_shop)
     checkout = _async_method(_sync.Skins.checkout)
+    settle_gifts = _async_method(_sync.Skins.settle_gifts)
     get_history = _async_method(_sync.Skins.get_history)
+    redeem = _async_method(_sync.Skins.redeem)
 
 
 class AsyncWallet(_AsyncResource[_sync.Wallet]):
