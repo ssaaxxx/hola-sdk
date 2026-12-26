@@ -13,7 +13,7 @@ from ._streams import _Transfer
 from ._transport import _Transport, _segment
 from ._workflows import _payment_url, _statement_pages, _wait_for_payment
 
-API_VERSION = "2026-12-26"
+API_VERSION = "2026-12-27"
 
 
 class _Resource:
@@ -442,6 +442,7 @@ class Farm(_Resource):
         slots: list[str | int] | _Unset = _Unset.OMIT,
         item_ids: list[str] | _Unset = _Unset.OMIT,
         quantity: str | int | _Unset = _Unset.OMIT,
+        layout: models.FarmCommandLayout | None | _Unset = _Unset.OMIT,
     ) -> models.FarmResult:
         """执行农场操作。POST /api/farm/commands（farm）。"""
         if not action:
@@ -473,6 +474,8 @@ class Farm(_Resource):
             payload["itemIds"] = item_ids
         if quantity is not _Unset.OMIT:
             payload["quantity"] = quantity
+        if layout is not _Unset.OMIT:
+            payload["layout"] = layout
         return cast(models.FarmResult, self._client._request(
             "POST", "/api/farm/commands",
             body=payload,

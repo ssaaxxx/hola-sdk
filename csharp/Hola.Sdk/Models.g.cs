@@ -66,6 +66,8 @@ public enum FarmAction
     StartBreeding,
     /// <summary>CollectBreeding</summary>
     CollectBreeding,
+    /// <summary>SaveLayout</summary>
+    SaveLayout,
 }
 
 /// <summary>FishingAction</summary>
@@ -1843,14 +1845,14 @@ public sealed class FarmAtlasViewEntriesItemCropGrowthStagesItem
 /// <summary>FarmCommand</summary>
 public sealed class FarmCommand
 {
-    /// <summary>同一账号内唯一的操作编号，新请求用非全零的 32 位小写十六进制。兼容 8～80 个字符的非空白旧编号。区分大小写，重试时保留原编号和完整命令。</summary>
+    /// <summary>同一账号内唯一的操作编号，使用非全零的 32 位小写十六进制。除 SaveLayout 外兼容 8～80 个字符的非空白旧编号。区分大小写，重试时保留原编号和完整命令。</summary>
     [JsonPropertyName("operationId")]
     public required string OperationId { get; init; }
     /// <summary>读取农场时返回的规则版本号。</summary>
     [JsonPropertyName("version")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Version { get; init; }
-    /// <summary>这次要执行的农场动作，例如 Plant 播种、Water 浇水、Harvest 收获。 Open；BuySeeds；Plant；Water；Harvest；Remove；Sell；Expand；UpgradeSoil；AdoptDog；UpgradeDog；FeedDog；Steal；EndProtection；Follow；Unfollow；PrepareOrders；AcceptOrder；ReplaceOrder；AbandonOrder；DeliverOrder；UnlockBreeding；StartBreeding；CollectBreeding</summary>
+    /// <summary>这次要执行的农场动作，例如 Plant 播种、Water 浇水、Harvest 收获。 Open；BuySeeds；Plant；Water；Harvest；Remove；Sell；Expand；UpgradeSoil；AdoptDog；UpgradeDog；FeedDog；Steal；EndProtection；Follow；Unfollow；PrepareOrders；AcceptOrder；ReplaceOrder；AbandonOrder；DeliverOrder；UnlockBreeding；StartBreeding；CollectBreeding；SaveLayout</summary>
     [JsonPropertyName("action")]
     public required FarmAction Action { get; init; }
     /// <summary>Water、Steal、Follow 或 Unfollow 的目标用户 ID。给自己的地块浇水时可省略。</summary>
@@ -1901,6 +1903,10 @@ public sealed class FarmCommand
     [JsonPropertyName("quantity")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Quantity { get; init; }
+    /// <summary>仅 SaveLayout 必填。传入完整布局和已确认的解锁报价，不能指定邻居或其他农事参数。</summary>
+    [JsonPropertyName("layout")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmCommandLayout? Layout { get; init; }
 }
 
 /// <summary>Sell 必填，确认时的可售数量与总价。按订单预留后剩余的可售量计算。</summary>
@@ -1912,6 +1918,45 @@ public sealed class FarmCommandExpectedSale
     /// <summary>已确认的预计到账果果总数。</summary>
     [JsonPropertyName("amount")]
     public required long Amount { get; init; }
+}
+
+/// <summary>仅 SaveLayout 必填。传入完整布局和已确认的解锁报价，不能指定邻居或其他农事参数。</summary>
+public sealed class FarmCommandLayout
+{
+    /// <summary>开始布置时读取的 layout.revision。扩地或保存后须刷新并重新确认。</summary>
+    [JsonPropertyName("revision")]
+    public required string Revision { get; init; }
+    /// <summary>按田号从 1 开始排列的全部已开垦地块位置。6 × 6 网格按行编号 0 至 35，不可重复。</summary>
+    [JsonPropertyName("plotCells")]
+    public required long[] PlotCells { get; init; }
+    /// <summary>保存后的全部装饰，每格一件，最多 20 件。无装饰时传空数组。</summary>
+    [JsonPropertyName("decorations")]
+    public required FarmCommandLayoutDecorationsItem[] Decorations { get; init; }
+    /// <summary>最终布局中尚未拥有的每款装饰及确认单价。无购买时传空数组。</summary>
+    [JsonPropertyName("purchases")]
+    public required FarmCommandLayoutPurchasesItem[] Purchases { get; init; }
+}
+
+/// <summary>FarmCommandLayoutDecorationsItem</summary>
+public sealed class FarmCommandLayoutDecorationsItem
+{
+    /// <summary>装饰款式编码，取自本人农场的 layout.catalog。</summary>
+    [JsonPropertyName("code")]
+    public required string Code { get; init; }
+    /// <summary>装饰所在格，取 0 至 35，不可与其他装饰或田块重叠。</summary>
+    [JsonPropertyName("cell")]
+    public required long Cell { get; init; }
+}
+
+/// <summary>FarmCommandLayoutPurchasesItem</summary>
+public sealed class FarmCommandLayoutPurchasesItem
+{
+    /// <summary>本次永久解锁的款式编码，每款只列一次。</summary>
+    [JsonPropertyName("code")]
+    public required string Code { get; init; }
+    /// <summary>此款一次性解锁所需的果果数。</summary>
+    [JsonPropertyName("price")]
+    public required long Price { get; init; }
 }
 
 /// <summary>按品种、单价和来源选择出售范围，不能再传单个批次或批次列表。</summary>
@@ -2710,6 +2755,14 @@ public sealed class FarmResult
     [JsonPropertyName("replacementOrderId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReplacementOrderId { get; init; }
+    /// <summary>SaveLayout 成功的布置和解锁回执。未收到完整回执时，按原编号和参数重试。</summary>
+    [JsonPropertyName("layoutReceipt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmResultLayoutReceipt? LayoutReceipt { get; init; }
+    /// <summary>为 true 时保留原操作编号和全部参数，稍后原样重试。</summary>
+    [JsonPropertyName("retryable")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Retryable { get; init; }
 }
 
 /// <summary>本次获得的勋章，未获得时为空。</summary>
@@ -2756,6 +2809,23 @@ public sealed class FarmResultBreedingJob
     /// <summary>开始时锁定的费用、耗时和成功率，之后调整规则不影响本次任务。</summary>
     [JsonPropertyName("quote")]
     public required FarmInventoryPageSeedsItemBreeding Quote { get; init; }
+}
+
+/// <summary>SaveLayout 成功的布置和解锁回执。未收到完整回执时，按原编号和参数重试。</summary>
+public sealed class FarmResultLayoutReceipt
+{
+    /// <summary>本次保存的操作编号。与原请求逐字核对。</summary>
+    [JsonPropertyName("operationId")]
+    public required string OperationId { get; init; }
+    /// <summary>本次保存产生的布局版本。重试返回原值。</summary>
+    [JsonPropertyName("revision")]
+    public required string Revision { get; init; }
+    /// <summary>这次新解锁的款式与成交单价，未购买时为空数组。</summary>
+    [JsonPropertyName("purchases")]
+    public required FarmCommandLayoutPurchasesItem[] Purchases { get; init; }
+    /// <summary>实际扣除的果果总数，免费保存为 0。</summary>
+    [JsonPropertyName("cost")]
+    public required long Cost { get; init; }
 }
 
 /// <summary>交付成功后返回的订单回执。</summary>
@@ -2994,6 +3064,10 @@ public sealed class FarmSnapshot
     [JsonPropertyName("breedingRoom")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FarmSnapshotBreedingRoom? BreedingRoom { get; init; }
+    /// <summary>已开通农场的田块和装饰布局。拜访只显示已保存的位置和款式。</summary>
+    [JsonPropertyName("layout")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmSnapshotLayout? Layout { get; init; }
 }
 
 /// <summary>本人的育种室状态。农场未开通或拜访邻居时为 null。</summary>
@@ -3137,6 +3211,43 @@ public sealed class FarmSnapshotGoldensItemCrop
     [JsonPropertyName("growthStages")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FarmAtlasViewEntriesItemCropGrowthStagesItem[]? GrowthStages { get; init; }
+}
+
+/// <summary>已开通农场的田块和装饰布局。拜访只显示已保存的位置和款式。</summary>
+public sealed class FarmSnapshotLayout
+{
+    /// <summary>本人布置的版本，随保存或扩地变化。拜访或布局异常时为空，不可保存。</summary>
+    [JsonPropertyName("revision")]
+    public required string? Revision { get; init; }
+    /// <summary>按已解锁田号排列的格子编号。第 n 块田对应下标 n−1。格子从 0 至 35，每行 6 格。</summary>
+    [JsonPropertyName("plotCells")]
+    public required long[] PlotCells { get; init; }
+    /// <summary>当前已保存的装饰及所在格。</summary>
+    [JsonPropertyName("decorations")]
+    public required FarmCommandLayoutDecorationsItem[] Decorations { get; init; }
+    /// <summary>本人下一块田的预留位置。已满或拜访时为空。</summary>
+    [JsonPropertyName("nextCell")]
+    public required long? NextCell { get; init; }
+    /// <summary>款式、报价和永久解锁状态。拜访时为空。</summary>
+    [JsonPropertyName("catalog")]
+    public required FarmSnapshotLayoutCatalogItem[]? Catalog { get; init; }
+}
+
+/// <summary>FarmSnapshotLayoutCatalogItem</summary>
+public sealed class FarmSnapshotLayoutCatalogItem
+{
+    /// <summary>装饰款式编码。</summary>
+    [JsonPropertyName("code")]
+    public required string Code { get; init; }
+    /// <summary>装饰名称。</summary>
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    /// <summary>永久解锁价，单位为果果。免费款为 0。</summary>
+    [JsonPropertyName("price")]
+    public required long Price { get; init; }
+    /// <summary>是否可免费摆放，包含免费款和已解锁款。</summary>
+    [JsonPropertyName("owned")]
+    public required bool Owned { get; init; }
 }
 
 /// <summary>FarmSnapshotPlotsItem</summary>
