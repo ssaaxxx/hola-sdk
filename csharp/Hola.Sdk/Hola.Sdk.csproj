@@ -1,17 +1,17 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="Version">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Description>Hola HTTP API client for personal access tokens and delegated OAuth access.</Description>
+    <Description>Hola HTTP API client for personal access tokens and Hola Chat desktop sessions.</Description>
     <Authors>Hola</Authors>
-    <Version>1.4.0</Version>
-    <!-- Keep callers compiled against the first 1.x release loadable. -->
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <Version>2.0.1</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Hola.Train.Game" />
     <None Include="../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

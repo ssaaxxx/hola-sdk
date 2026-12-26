@@ -4,6 +4,12 @@ internal static class SelfTest
 {
     public static int Run()
     {
+        const string revoke = "RevokeAsync(System.Threading.CancellationToken)";
+        if (!Contract.RetiredLogin("Hola.Sdk.HolaApp", revoke) ||
+            Contract.RetiredLogin("Hola.Sdk.HolaClient", revoke) ||
+            Contract.RetiredLogin("Hola.Sdk.HolaPlatform", "ConnectAsync()") ||
+            Contract.RetiredLogin("Hola.Sdk.HolaPlatform", "get_Store()"))
+            throw new InvalidOperationException("The 1.x -> 2.x exception must only cover the retired login API.");
         var errors = new List<string>();
         if (Contract.Compare(typeof(Original), typeof(Original), errors) != 0 ||
             Contract.Compare(typeof(Parts), typeof(Parts), errors) != 0 ||

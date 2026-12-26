@@ -18,11 +18,12 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 from typing import Any, Self, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ._oauth import _Session
+    from ._session import _Session
     from ._streams import _Transfer
 
 
 _MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+_MAX_ERROR_BYTES = 64 * 1024
 _READ_RETRY_STATUSES = {429, 502, 503, 504}
 _MAX_RETRY_DELAY = 30
 _cancel: ContextVar[threading.Event | None] = ContextVar("hola_cancel", default=None)
@@ -43,8 +44,8 @@ class HolaCancelledError(HolaError):
     category = "cancelled"
 
 
-class HolaOAuthError(HolaError):
-    """授权、续期或撤销失败。code 为本地错误或站点返回的标准错误。"""
+class HolaPlatformError(HolaError):
+    """应用连接、续期或桌面操作失败。code 为本地错误或站点返回的标准错误。"""
 
     def __init__(self, code: str, message: str, *, retry_after: int | None = None):
         self.code = code
@@ -194,7 +195,7 @@ class _Transport:
             raise ValueError("请传入个人 API 令牌原文，省略 Bearer 前缀")
         _validate_options(timeout, max_read_retries)
         self._token = token
-        self._oauth: _Session | None = None
+        self._session: _Session | None = None
         self._timeout = timeout
         self._max_read_retries = max_read_retries
         self._root = base_url.rstrip("/")
@@ -254,7 +255,7 @@ class _Transport:
 
     def _api_error(self, response: http.client.HTTPResponse, data: bytes, token: str) -> HolaApiError:
         try:
-            payload = json.loads(data)
+            payload = json.loads(data, object_pairs_hook=_json_object if self._session else None)
         except (ValueError, RecursionError):
             payload = None
 
@@ -278,8 +279,8 @@ class _Transport:
                  body: object = None, content_type: str | None = None,
                  accept: str = "application/json", statuses: tuple[int, ...] = (200,),
                  array: bool = False, transfer: _Transfer | None = None) -> Any:
-        if self._oauth:
-            self._oauth.check_route(method, path)
+        if self._session:
+            self._session.check_route(method, path)
         target = self._prefix + path
         if query and (encoded := _query(query)):
             target += "?" + encoded
@@ -306,8 +307,8 @@ class _Transport:
         for attempt in range(retries + 1):
             if transfer is not None:
                 transfer.check()
-            # Rotation invalidates the old access token. Hold it until this attempt finishes.
-            with self._oauth.access() if self._oauth else nullcontext(self._token) as token:
+            # Acquire the token for this attempt, including a fresh check before retrying a GET.
+            with self._session.access() if self._session else nullcontext(self._token) as token:
                 headers["Authorization"] = "Bearer " + token
                 try:
                     return self._exchange(method, target, data, headers, statuses, accept, array, transfer)
@@ -329,7 +330,12 @@ class _Transport:
                 if not 200 <= response.status < 300:
                     # The status and Retry-After still govern if an error body is interrupted.
                     try:
-                        detail = response.read(64 * 1024)
+                        length = response.length
+                        detail = response.read(_MAX_ERROR_BYTES + 1 if self._session else _MAX_ERROR_BYTES)
+                        # A partial error must never confirm that a cloud slot is empty.
+                        if self._session and (len(detail) > _MAX_ERROR_BYTES or
+                                              (length is not None and len(detail) != length)):
+                            detail = b""
                     except (OSError, http.client.HTTPException):
                         detail = b""
                     raise self._api_error(response, detail, token)
@@ -352,7 +358,7 @@ class _Transport:
                 reusable = not response.will_close
                 if accept != "application/json":
                     return result
-                parsed = json.loads(result, object_pairs_hook=_json_object if self._oauth else None)
+                parsed = json.loads(result, object_pairs_hook=_json_object if self._session else None)
                 if not isinstance(parsed, list if array else dict):
                     raise HolaTransportError("JSON 响应的结构不符合 API 契约", request_id=request_id)
                 return parsed

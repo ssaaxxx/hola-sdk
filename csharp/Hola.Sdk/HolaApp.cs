@@ -37,13 +37,9 @@ public sealed class HolaApp : IDisposable
         Notifications = new(Api.Notifications);
     }
 
-    /// <summary>读取本次应用授权的用户标识和名称。仅适用于 HolaOAuth 登录的应用。</summary>
+    /// <summary>读取本次应用授权的用户标识和名称。仅适用于应用中心连接。</summary>
     public Task<HolaIdentity> MeAsync(CancellationToken cancellationToken = default) =>
         Api.MeAsync(cancellationToken);
-
-    /// <summary>撤销本次应用授权。适用于用户主动断开应用，单纯退出程序只需 Dispose。</summary>
-    public Task RevokeAsync(CancellationToken cancellationToken = default) =>
-        Api.RevokeAsync(cancellationToken);
 
     /// <inheritdoc/>
     public void Dispose() => Api.Dispose();

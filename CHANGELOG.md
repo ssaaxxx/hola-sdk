@@ -1,5 +1,19 @@
 # Hola SDK 变更记录
 
+## 2.0.1
+
+- Python 和 C# 读取云存档时，若错误响应中的字段重复，保留 HTTP 错误供调用方核对，避免误判为空存档。
+- 修复 Python 异步关闭应用连接时，取消等待可能导致会话未释放的问题。取消关闭不会撤销已提交的业务操作。
+- 补充应用中心启动进程要求、登录异常和未完成订单的迁移说明。API 契约日期仍为 `2026-12-26`，C# 程序集版本仍为 `2.0.0.0`。
+
+## 2.0.0
+
+- API 契约日期为 `2026-12-26`。Windows 应用登录改为由 Hola Chat 0.4.30 及以上版本的应用中心启动，站点须支持新会话。Python 直接调用 `HolaPlatform.connect()` 或 `await AsyncHolaPlatform.connect()`，C# 使用 `await HolaPlatform.ConnectAsync()`。连接自带账号标识和名称，短时凭据由 SDK 在内存中按需续期。
+- 移除浏览器应用登录、手填站点与客户端编号的应用连接、应用读取钱包余额和自行撤销授权的入口。旧应用会话不能续用，请改由应用中心启动。用户可在 Hola Chat 撤销授权。应用连接错误改为 `HolaPlatformError` 或 `HolaPlatformException`。参见[迁移说明](README.md#从-1x-迁移)。
+- 自建服务器可用 `platform.user.get_server_ticket(challenge)` 或 `await platform.User.GetServerTicketAsync(challenge)` 取得登录票据，并在服务器核验。票据仅用于登录。
+- 应用可独立声明支持云存档、成就和排行榜。成绩和已达成的成就公开。每账号每应用 4 个存档槽，每槽上限 1 MiB。既有超过 4 槽的数据仍可读和原位更新，总量上限 4 MiB。
+- 个人令牌的业务入口和资源方法保持原用法，应用分享与购买仍需逐次确认。C# 程序集版本升为 `2.0.0.0`，请重新编译并核对未完成订单。
+
 ## 1.4.0
 
 - API 契约日期同步至 2026-12-25。个人令牌和已授予的应用权限不会自动扩大。

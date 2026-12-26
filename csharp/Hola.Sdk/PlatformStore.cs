@@ -93,7 +93,7 @@ public sealed class PlatformStore
     /// <summary>按原购买操作编号查单。null 仅表示暂未查到已付订单，不能作为重新扣款的依据。</summary>
     public Task<StoreReceipt?> GetOrderAsync(string operationId, CancellationToken cancellationToken = default)
     {
-        if (!PlatformLoginProof.ValidId(operationId)) throw new ArgumentException("购买操作编号无效。", nameof(operationId));
+        if (!PlatformProfile.ValidId(operationId)) throw new ArgumentException("购买操作编号无效。", nameof(operationId));
         return pipe.StoreAsync("store_order", w => w.WriteString("operationId", operationId), root =>
         {
             var row = ReadReceipt(root);
@@ -139,8 +139,8 @@ public sealed class PlatformStore
         ArgumentNullException.ThrowIfNull(receipt);
         EnsureSession(receipt.Product);
         var op = PlatformData.Operation(operationId);
-        if (receipt.Product.Kind != "consumable" || receipt.Consumed || !PlatformLoginProof.ValidId(receipt.OrderId) ||
-            !PlatformLoginProof.ValidId(receipt.OperationId) || op == receipt.OperationId)
+        if (receipt.Product.Kind != "consumable" || receipt.Consumed || !PlatformProfile.ValidId(receipt.OrderId) ||
+            !PlatformProfile.ValidId(receipt.OperationId) || op == receipt.OperationId)
             throw new ArgumentException("请使用未消耗的消耗品回执和独立的消耗操作编号。");
         return WriteOperation.RunAsync(op, id => pipe.StoreAsync("store_consume", w =>
         {
@@ -155,7 +155,7 @@ public sealed class PlatformStore
         }, cancellationToken));
     }
 
-    private static HolaOAuthException Invalid() => new("invalid_response");
+    private static HolaPlatformException Invalid() => new("invalid_response");
     private static bool ValidSku(string? sku) => sku is { Length: <= 40 } && PlatformData.ValidKey(sku);
 
     private void EnsureSession(StoreProduct product)
@@ -170,7 +170,7 @@ public sealed class PlatformStore
         var kind = item.GetProperty("kind").GetString();
         var revision = item.GetProperty("revision").GetString();
         if (!ValidSku(sku) || name is not { Length: > 0 and <= 40 } || kind is not ("permanent" or "consumable")
-            || !PlatformLoginProof.ValidId(revision) || !item.GetProperty("price").TryGetInt32(out var price)
+            || !PlatformProfile.ValidId(revision) || !item.GetProperty("price").TryGetInt32(out var price)
             || price is < 1 or > 1_000_000) throw Invalid();
         try { PlatformActivity.CheckLine(name, 40); }
         catch (ArgumentException) { throw Invalid(); }
@@ -183,8 +183,8 @@ public sealed class PlatformStore
         var operation = item.GetProperty("operationId").GetString();
         var consumed = item.GetProperty("consumed").GetBoolean();
         var product = Product(item);
-        if (item.EnumerateObject().Count() != 8 || !PlatformLoginProof.ValidId(order) ||
-            !PlatformLoginProof.ValidId(operation) || consumed && product.Kind != "consumable") throw Invalid();
+        if (item.EnumerateObject().Count() != 8 || !PlatformProfile.ValidId(order) ||
+            !PlatformProfile.ValidId(operation) || consumed && product.Kind != "consumable") throw Invalid();
         return new(order, operation, product, consumed);
     }
 

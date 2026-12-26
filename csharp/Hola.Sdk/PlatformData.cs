@@ -47,6 +47,7 @@ internal sealed record ScoreWrite(string OperationId, int Score);
 
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(TicketRequest))]
 [JsonSerializable(typeof(CloudWrite))]
 [JsonSerializable(typeof(CloudSlot[]))]
 [JsonSerializable(typeof(CloudSave))]
@@ -64,8 +65,8 @@ internal static class PlatformData
     internal const string CloudPath = "api/platform/cloud";
     internal const string AchievementsPath = "api/platform/achievements";
     internal const string BoardsPath = "api/platform/leaderboards";
-    internal const int MaxBytes = 256 * 1024;
-    internal const int ResponseLimit = 512 * 1024; // Includes the base64 expansion of a full slot.
+    internal const int MaxBytes = 1024 * 1024;
+    internal const int ResponseLimit = 2 * 1024 * 1024; // Includes the base64 expansion of a full slot.
     internal const int MaxValue = 1_000_000_000;
 
     internal static bool ValidKey(string? key) => key is { Length: > 0 and <= 48 } && char.IsAsciiLetterLower(key[0])
@@ -75,7 +76,7 @@ internal static class PlatformData
         throw new ArgumentException("标识须以小写字母开头，只含小写字母、数字、下划线或连字符，最多 48 位。", nameof(key));
 
     internal static string Operation(string? id) => id is null ? Guid.NewGuid().ToString("N") :
-        PlatformLoginProof.ValidId(id) ? id : throw new ArgumentException("操作编号须为非全零的 32 位小写十六进制。", nameof(id));
+        PlatformProfile.ValidId(id) ? id : throw new ArgumentException("操作编号须为非全零的 32 位小写十六进制。", nameof(id));
 
     internal static bool ValidTime(DateTimeOffset time) => time != default && time.Offset == TimeSpan.Zero;
     internal static InvalidDataException Invalid() => new("应用数据响应不完整或与请求不符，请核对原操作。");
@@ -108,13 +109,13 @@ public sealed class PlatformCloud
     private readonly Dictionary<string, string> versions = new(StringComparer.Ordinal);
     internal PlatformCloud(HolaClient api) => this.api = api;
 
-    /// <summary>列出最多 16 个存档的摘要。不会把未读取的内容标为可覆盖。</summary>
+    /// <summary>列出存档摘要，兼容原有超过 4 槽的账号。不会把未读取的内容标为可覆盖。</summary>
     public async Task<IReadOnlyList<CloudSlot>> ListAsync(CancellationToken cancellationToken = default)
     {
         var result = await api.ReadAsync<CloudSlot[]>(HttpMethod.Get, CloudPath, cancellationToken).ConfigureAwait(false);
         var slots = new HashSet<string>();
         if (result.Length > 16 || result.Any(row => row is null || !ValidKey(row.Slot) || !slots.Add(row.Slot)
-                || !PlatformLoginProof.ValidId(row.Version) || row.Size is < 0 or > MaxBytes || !ValidTime(row.UpdatedUtc)))
+                || !PlatformProfile.ValidId(row.Version) || row.Size is < 0 or > MaxBytes || !ValidTime(row.UpdatedUtc)))
             throw Invalid();
         return result;
     }
@@ -145,13 +146,13 @@ public sealed class PlatformCloud
         {
             return null;
         }
-        if (row.Slot != slot || !PlatformLoginProof.ValidId(row.Version) || row.Data is not { Length: <= MaxBytes }
+        if (row.Slot != slot || !PlatformProfile.ValidId(row.Version) || row.Data is not { Length: <= MaxBytes }
                 || !ValidTime(row.UpdatedUtc)) throw Invalid();
         Remember(slot, previous, row.Version);
         return row;
     }
 
-    /// <summary>写入最多 256 KiB。省略版本沿用上次读取或保存的版本，空字符串仅创建。同号重试须传原版本。</summary>
+    /// <summary>写入最多 1 MiB。省略版本沿用上次读取或保存的版本，空字符串仅创建。同号重试须传原版本。</summary>
     public Task<CloudReceipt> SaveAsync(string slot, byte[] data, string? expectedVersion = null,
         string? operationId = null, CancellationToken cancellationToken = default)
     {
@@ -159,14 +160,14 @@ public sealed class PlatformCloud
         ArgumentNullException.ThrowIfNull(data);
         if (data.Length > MaxBytes) throw new ArgumentOutOfRangeException(nameof(data));
         var previous = expectedVersion ?? Version(slot);
-        if (previous != "" && !PlatformLoginProof.ValidId(previous))
+        if (previous != "" && !PlatformProfile.ValidId(previous))
             throw new ArgumentException("请传原存档版本，或用空字符串创建存档。", nameof(expectedVersion));
         return WriteOperation.RunAsync(Operation(operationId), async id =>
         {
             var row = await api.ReadAsync<CloudReceipt>(HttpMethod.Put, path, cancellationToken,
                 HolaClient.JsonBody(new CloudWrite(id, previous, data))).ConfigureAwait(false);
             if (row.OperationId != id || row.Slot != slot || row.Size != data.Length || !ValidTime(row.UpdatedUtc)
-                    || !PlatformLoginProof.ValidId(row.Version) || row.Version == previous) throw Invalid();
+                    || !PlatformProfile.ValidId(row.Version) || row.Version == previous) throw Invalid();
             Remember(slot, previous, row.Version);
             return row;
         });

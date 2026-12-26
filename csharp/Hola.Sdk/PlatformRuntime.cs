@@ -1,59 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace Hola.Sdk;
 
-// Each approval has a fresh proof. Until consent, only the state and challenge
-// cross the application boundary. Do not expose the verifier in diagnostics.
-internal sealed class PlatformLoginProof
+internal static class PlatformProfile
 {
-    private static string Encode(byte[] data) =>
-        Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-    private PlatformLoginProof()
-    {
-        State = Encode(RandomNumberGenerator.GetBytes(32));
-        Verifier = Encode(RandomNumberGenerator.GetBytes(32));
-        Challenge = Encode(SHA256.HashData(Encoding.ASCII.GetBytes(Verifier)));
-    }
-
-    internal static PlatformLoginProof Create() => new();
-    internal string State { get; }
-    internal string Challenge { get; }
-    internal string Verifier { get; }
-    internal bool Matches(string? state) => state?.Length == State.Length &&
-        CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(State), Encoding.ASCII.GetBytes(state));
-
     internal static bool ValidId([NotNullWhen(true)] string? value) => value is { Length: 32 } &&
         value.All(char.IsAsciiHexDigitLower) && !value.All(c => c == '0');
 
-    // Receipt validation and redemption are one operation. The transport
-    // supplies the callback and the response type, never a different verifier.
-    internal async Task<T> RedeemAsync<T>(PlatformReceipt receipt, Func<string, string, Task<T>> exchange,
-        Func<T, string> revision, Func<Exception> invalid, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        if (!Matches(receipt.State) || !ValidSecret(receipt.Code) || !ValidId(receipt.Revision))
-            throw invalid();
-        var grant = await exchange(receipt.Code, Verifier).ConfigureAwait(false);
-        if (revision(grant) != receipt.Revision) throw invalid();
-        return grant;
-    }
-
-    internal static bool ValidSecret([NotNullWhen(true)] string? value) =>
-        value is { Length: > 0 and <= 2048 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
-}
-
-internal readonly struct PlatformReceipt(string? state, string? code, string? revision)
-{
-    internal string? State { get; } = state;
-    internal string? Code { get; } = code;
-    internal string? Revision { get; } = revision;
-}
-
-internal static class PlatformProfile
-{
     internal static bool Matches([NotNullWhen(true)] string? id, [NotNullWhen(true)] string? name, string expectedId) =>
         !string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name) && id == expectedId;
 }

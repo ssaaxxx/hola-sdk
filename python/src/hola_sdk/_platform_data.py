@@ -8,12 +8,12 @@ from datetime import datetime, timedelta
 import re
 from threading import Lock
 
-from ._oauth import _KEY, _valid_id
+from ._session import _KEY, _valid_id
 from ._operations import _async_write, _number, _writing
 from ._transport import HolaApiError, HolaTransportError, _Transport, _remaining
 from ._workflows import _AsyncResource, _async_method
 
-_MAX_BYTES = 256 * 1024
+_MAX_BYTES = 1024 * 1024
 _MAX_VALUE = 1_000_000_000
 _MONTH = re.compile(r"(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])")
 _CLOUD = "/api/platform/cloud"
@@ -134,7 +134,7 @@ class _Cloud:
         """按最近读取或保存的版本写入，空版本仅创建。同号重试请显式传原版本。"""
         path = _CLOUD + "/" + _key(slot)
         if not isinstance(data, bytes) or len(data) > _MAX_BYTES:
-            raise ValueError("存档必须为不超过 256 KiB 的 bytes")
+            raise ValueError("存档必须为不超过 1 MiB 的 bytes")
         if expected_version is None:
             with self._lock:
                 expected_version = self._versions.get(slot, "")
