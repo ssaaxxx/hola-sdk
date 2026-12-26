@@ -66,7 +66,7 @@ public sealed partial class HolaClient : IDisposable
 {
     private readonly HttpClient http;
     private readonly string? token;
-    private readonly OAuthSession? session;
+    private readonly PlatformSession? session;
     private readonly int maxReadRetries;
     private const int MaxRetryDelaySeconds = 30;
 
@@ -102,7 +102,7 @@ public sealed partial class HolaClient : IDisposable
         http = CreateHttp(root, timeout);
     }
 
-    internal HolaClient(HttpClient http, OAuthSession session)
+    internal HolaClient(HttpClient http, PlatformSession session)
     {
         this.http = http;
         this.session = session;
@@ -198,7 +198,8 @@ public sealed partial class HolaClient : IDisposable
     // require an explicit match against the session's approved resources.
     private async Task<HttpResponseMessage> SendAsync(HttpMethod verb, string path,
         CancellationToken cancellationToken, HttpContent? body,
-        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead,
+        string? clientVersion = null, string? gameVersion = null)
     {
         // Only buffered reads are eligible. Transfers never append a replay to a caller's stream.
         int retries = verb == HttpMethod.Get && body is null && completion == HttpCompletionOption.ResponseContentRead
@@ -207,9 +208,11 @@ public sealed partial class HolaClient : IDisposable
         {
             TimeSpan? retryAfter = null;
             using var request = new HttpRequestMessage(verb, path) { Content = body };
-            var bearer = token ?? await session!.BeginReadAsync(http, verb, path, cancellationToken).ConfigureAwait(false);
+            var bearer = token ?? await session!.AccessAsync(verb, path, cancellationToken).ConfigureAwait(false);
             try
             {
+                if (clientVersion != null) request.Headers.Add("X-Hola-Client-Version", clientVersion);
+                if (gameVersion != null) request.Headers.Add("X-Hola-Game-Version", gameVersion);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
                 var response = await http.SendAsync(request, completion, cancellationToken).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode) return response;
@@ -229,7 +232,6 @@ public sealed partial class HolaClient : IDisposable
             {
                 // No response bytes have been exposed to the caller yet.
             }
-            finally { session?.EndRead(); }
             await Task.Delay(retryAfter ?? TimeSpan.FromMilliseconds(250 << attempt), cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -259,7 +261,7 @@ public sealed partial class HolaClient : IDisposable
             if (session != null)
             {
                 // Reject duplicate fields in delegated data before binding to a typed model.
-                using var doc = await OAuthSession.ReadAsync(response, cancellationToken,
+                using var doc = await PlatformSession.ReadAsync(response, cancellationToken,
                     array: typeof(T).IsArray, maxBytes: typeof(T) == typeof(CloudSave) ? PlatformData.ResponseLimit : 64 * 1024)
                     .ConfigureAwait(false);
                 return doc.RootElement.Deserialize(Metadata<T>()) ?? throw InvalidResponse(response);
@@ -301,15 +303,48 @@ public sealed partial class HolaClient : IDisposable
     private static HolaApiException InvalidResponse(HttpResponseMessage response) =>
         HolaApiException.InvalidResponse(response, response.RequestMessage!.Headers.Authorization!.Parameter!);
 
-    private OAuthSession Session => session ?? throw new InvalidOperationException("请通过 HolaOAuth 获取应用授权。");
+    private PlatformSession Session => session ?? throw new InvalidOperationException("请通过 HolaPlatform 获取应用授权。");
 
     internal async Task<HolaIdentity> MeAsync(CancellationToken ct)
     {
         var current = Session;
-        using var response = await SendAsync(HttpMethod.Get, OAuthSession.ProfilePath, ct, null).ConfigureAwait(false);
+        using var response = await SendAsync(HttpMethod.Get, PlatformSession.ProfilePath, ct, null).ConfigureAwait(false);
         Validate(response, "application/json");
         return await current.IdentityAsync(response, ct).ConfigureAwait(false);
     }
 
-    internal Task RevokeAsync(CancellationToken ct) => Session.RevokeAsync(http, ct);
+    internal async Task<string> ServerTicketAsync(string challenge, CancellationToken ct)
+    {
+        if (challenge is not { Length: 64 } || !challenge.All(char.IsAsciiHexDigitLower))
+            throw new ArgumentException("请使用应用服务器生成的 64 位小写十六进制随机值。", nameof(challenge));
+        using var content = JsonBody(new TicketRequest(challenge));
+        using var response = await SendAsync(HttpMethod.Post, PlatformSession.TicketPath, ct, content).ConfigureAwait(false);
+        Validate(response, "application/json");
+        using var doc = await PlatformSession.ReadAsync(response, ct).ConfigureAwait(false);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("ticket", out var value) || value.ValueKind != JsonValueKind.String ||
+            value.GetString() is not { Length: > 4 and <= 2048 } ticket || !ticket.StartsWith("hpi_", StringComparison.Ordinal) ||
+            !ticket.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
+            !root.TryGetProperty("expiresIn", out var expires) || expires.ValueKind != JsonValueKind.Number ||
+            !expires.TryGetInt32(out var ttl) || ttl != 60)
+            throw new HolaPlatformException("invalid_response");
+        return ticket;
+    }
+
+    internal async Task<T> TrainAsync<T>(HttpMethod method, string path, object? body, CancellationToken ct,
+        string? clientVersion, string? gameVersion) where T : class
+    {
+        if (Session.ClientId != "hola-train" || !PlatformSession.TrainRoute(method, path) ||
+            (method == HttpMethod.Post) != (body != null))
+            throw new HolaPlatformException("insufficient_scope");
+        using var content = body == null ? null : System.Net.Http.Json.JsonContent.Create(body);
+        using var response = await SendAsync(method, path, ct, content,
+            clientVersion: clientVersion, gameVersion: gameVersion).ConfigureAwait(false);
+        Validate(response, "application/json");
+        using var doc = await PlatformSession.ReadAsync(response, ct, array: typeof(T).IsArray,
+            maxBytes: PlatformData.ResponseLimit).ConfigureAwait(false);
+        return doc.RootElement.Deserialize<T>(TrainJson) ?? throw InvalidResponse(response);
+    }
+
+    private static readonly JsonSerializerOptions TrainJson = new(JsonSerializerDefaults.Web);
 }

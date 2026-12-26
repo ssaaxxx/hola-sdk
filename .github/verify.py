@@ -73,11 +73,15 @@ def installed_test(work, packages, version, dll):
     </Project>""", encoding="utf-8")
     (app / "Program.cs").write_text("""
 if (typeof(Hola.Sdk.HolaPlatform).GetMethod("ConnectAsync") is null ||
-    typeof(Hola.Sdk.HolaOAuth).GetMethod("LoginAsync") is null)
+    typeof(Hola.Sdk.HolaPlatform).Assembly.GetName().Version != new System.Version(2, 0, 0, 0))
     throw new System.Exception("Desktop authorization entry point missing");
 // Compile the consumer-facing calls without opening a real Chat connection.
 _ = (System.Func<Hola.Sdk.HolaPlatform, System.Threading.Tasks.Task>)(async platform =>
 {
+    _ = (System.Func<System.Threading.Tasks.Task<Hola.Sdk.HolaPlatform>>)(() => Hola.Sdk.HolaPlatform.ConnectAsync());
+    _ = platform.User.Id;
+    _ = platform.User.Name;
+    _ = await platform.User.GetServerTicketAsync(new string('a', 64));
     var save = await platform.Cloud.LoadAsync("main");
     await platform.Cloud.SaveAsync("main", new byte[] { 1 }, expectedVersion: save?.Version ?? "");
     await platform.Achievements.ReportAsync("travel", 3, 5);
@@ -121,7 +125,10 @@ sys.path.insert(0, sys.argv[1])
 import hola_sdk
 assert pathlib.Path(hola_sdk.__file__).resolve().is_relative_to(sys.argv[1])
 assert callable(hola_sdk.HolaPlatform.connect) and callable(hola_sdk.AsyncHolaPlatform.connect)
-assert callable(hola_sdk.HolaOAuth.login) and callable(hola_sdk.AsyncHolaOAuth.login)
+import inspect
+inspect.signature(hola_sdk.HolaPlatform.connect).bind()
+inspect.signature(hola_sdk.AsyncHolaPlatform.connect).bind()
+assert issubclass(hola_sdk.HolaPlatformError, hola_sdk.HolaError)
 assert hola_sdk.Achievement and hola_sdk.AchievementReceipt and hola_sdk.CloudReceipt
 assert hola_sdk.CloudSlot and hola_sdk.CloudSave and hola_sdk.Leaderboard and hola_sdk.AppLeaderboardEntry
 assert hola_sdk.StoreProduct and hola_sdk.StorePurchase and hola_sdk.StoreReceipt
@@ -129,7 +136,7 @@ assert hola_sdk.ScoreReceipt("2" * 32, "distance", 42, 42, "2026-06", 42).best_s
 class StoreFixture:
     def exchange(self, command, **kwargs):
         assert command == "store_get" and kwargs["sku"] == "star_train"
-        return contextlib.nullcontext({"v": 1, "product": {"sku": "star_train", "name": "Theme",
+        return contextlib.nullcontext({"v": 2, "product": {"sku": "star_train", "name": "Theme",
                                        "kind": "permanent", "price": 30, "revision": "1" * 32}})
 
 with hola_sdk.HolaApp(sys.argv[2], "fixture") as app:

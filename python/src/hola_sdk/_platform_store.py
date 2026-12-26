@@ -7,10 +7,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ._oauth import _valid_id
+from ._session import _valid_id
 from ._operations import _async_rows, _async_write, _writing
 from ._platform_data import _operation, _valid_int, _valid_key
-from ._transport import HolaOAuthError
+from ._transport import HolaPlatformError
 from ._workflows import _AsyncResource, _async_method
 
 if TYPE_CHECKING:
@@ -25,8 +25,8 @@ _READ_SECONDS = 60
 _CHECKOUT_SECONDS = 180
 
 
-def _invalid() -> HolaOAuthError:
-    return HolaOAuthError("invalid_response", "内购响应与商品或订单不符")
+def _invalid() -> HolaPlatformError:
+    return HolaPlatformError("invalid_response", "内购响应与商品或订单不符")
 
 
 def _sku(value: object) -> bool:
@@ -38,10 +38,10 @@ def _write(op: str) -> Iterator[None]:
     with _writing(op):
         try:
             yield
-        except HolaOAuthError as error:
+        except HolaPlatformError as error:
             if error.code not in {"timeout", "desktop_disconnected", "invalid_response"}:
                 raise
-            raise HolaOAuthError("store_outcome_unknown", _STORE_ERRORS["store_outcome_unknown"]) from None
+            raise HolaPlatformError("store_outcome_unknown", _STORE_ERRORS["store_outcome_unknown"]) from None
 
 
 @dataclass(frozen=True, slots=True)

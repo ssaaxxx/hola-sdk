@@ -14,11 +14,14 @@ if (args.Length != 2)
 
 try
 {
-    // Both inputs have the same assembly identity. Never resolve one from the other's context.
+    // Resolve each SDK in isolation, even when they have the same assembly identity.
     var baseline = Load(args[0]);
     var candidate = Load(args[1]);
     var errors = new List<string>();
-    if (baseline.FullName != candidate.FullName)
+    // Only the 1.x -> 2.x sign-in change is breaking. Personal-token APIs remain checked.
+    bool platformUpgrade = baseline.FullName == "Hola.Sdk, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null" &&
+        candidate.FullName == "Hola.Sdk, Version=2.0.0.0, Culture=neutral, PublicKeyToken=null";
+    if (!platformUpgrade && baseline.FullName != candidate.FullName)
         errors.Add($"Assembly identity: expected {baseline.FullName}, found {candidate.FullName}");
     if (Framework(baseline) != Framework(candidate))
         errors.Add($"Target framework: expected {Framework(baseline)}, found {Framework(candidate)}");
@@ -32,11 +35,12 @@ try
         var name = type.FullName!;
         if (!current.Remove(name, out var next))
         {
+            if (platformUpgrade && name is "Hola.Sdk.HolaOAuth" or "Hola.Sdk.HolaOAuthException") continue;
             errors.Add($"{name}: public type removed.");
             continue;
         }
 
-        additions += Contract.Compare(type, next, errors);
+        additions += Contract.Compare(type, next, errors, platformUpgrade);
     }
     if (errors.Count != 0)
     {
@@ -74,14 +78,25 @@ internal static class Contract
     private const BindingFlags Public = BindingFlags.DeclaredOnly | BindingFlags.Public |
         BindingFlags.Instance | BindingFlags.Static;
 
-    public static int Compare(Type before, Type after, List<string> errors)
+    internal static bool RetiredLogin(string? owner, string key) =>
+        owner is "Hola.Sdk.HolaPlatform" or "Hola.Sdk.HolaApp" && key == "RevokeAsync(System.Threading.CancellationToken)" ||
+        owner == "Hola.Sdk.HolaPlatform" && key == "ConnectAsync(System.String, System.String, " +
+            "System.Collections.Generic.IEnumerable`1[System.String], System.Nullable`1[System.TimeSpan], " +
+            "System.Int32, System.Threading.CancellationToken)";
+
+    public static int Compare(Type before, Type after, List<string> errors, bool platformUpgrade = false)
     {
-        if (TypeHeader(before) != TypeHeader(after))
+        // Generic JSON converters embed the fully qualified assembly identity in their type attribute.
+        var header = TypeHeader(before);
+        if (platformUpgrade)
+            header = header.Replace(", " + before.Assembly.FullName + "]", ", " + after.Assembly.FullName + "]");
+        if (header != TypeHeader(after))
             errors.Add($"{before.FullName}: expected {TypeHeader(before)}, found {TypeHeader(after)}");
         var members = Members(after);
         var published = Members(before);
         foreach (var (key, original) in published)
         {
+            if (platformUpgrade && RetiredLogin(before.FullName, key)) continue;
             if (!members.Remove(key, out var replacement))
                 errors.Add($"{before.FullName}.{key}: public member removed.");
             else if (original.Signature != replacement.Signature)

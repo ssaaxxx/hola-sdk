@@ -8,6 +8,7 @@ import importlib.util
 import inspect
 from pathlib import Path
 import sys
+import tomllib
 from tempfile import TemporaryDirectory
 from textwrap import dedent
 from types import UnionType
@@ -24,6 +25,26 @@ def load(root: Path, alias: str) -> dict[str, object]:
     sys.modules[alias] = module
     spec.loader.exec_module(module)
     exports = {f"hola_sdk.{name}": getattr(module, name) for name in module.__all__}
+    # The public API includes platform.store.purchase etc., even though the
+    # implementing types are private. Inspect the bindings without opening IPC.
+    for name in ("HolaPlatform", "AsyncHolaPlatform"):
+        platform = exports.get(f"hola_sdk.{name}")
+        if platform is None:
+            continue
+        init = platform.__init__
+        for node in ast.walk(ast.parse(dedent(inspect.getsource(init)))):
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+                continue
+            target = node.targets[0]
+            if not (isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name)
+                    and target.value.id == "self" and not target.attr.startswith("_") and target.attr != "app"):
+                continue
+            call = node.value
+            resource = (init.__globals__.get(call.func.id) if isinstance(call, ast.Call)
+                        and isinstance(call.func, ast.Name) else None)
+            if not inspect.isclass(resource):
+                raise ValueError(f"Review platform resource binding: {name}.{target.attr}")
+            exports[f"hola_sdk.{name}.{target.attr}"] = resource
     for part in ("client", "models", "async_client", "app"):
         # The asynchronous client shipped in 1.2. High-level resources are
         # imported into app from 1.3 and have a separate public method set.
@@ -63,8 +84,10 @@ def alternatives(annotation) -> frozenset[str]:
     return frozenset([name])
 
 
-def methods(cls):
+def methods(cls, path):
     for name, member in inspect.getmembers_static(cls):
+        if name == "__init__" and path.startswith(("hola_sdk.HolaPlatform.", "hola_sdk.AsyncHolaPlatform.")):
+            continue  # Resource constructors are internal and may use type-checking-only imports.
         if name.startswith("_") and name not in {"__init__", "__enter__", "__exit__", "__aenter__", "__aexit__"}:
             continue
         if isinstance(member, cached_property):
@@ -91,9 +114,9 @@ def returned_models(exports):
             for arg in get_args(annotation):
                 visit(arg)
 
-    for item in exports.values():
+    for path, item in exports.items():
         if inspect.isclass(item) and not is_typeddict(item):
-            for _, (_, method) in methods(item):
+            for _, (_, method) in methods(item, path):
                 visit(get_type_hints(method).get("return"))
         elif inspect.isfunction(item):
             visit(get_type_hints(item).get("return"))
@@ -115,7 +138,8 @@ def instance_fields(cls):
 
 
 class Comparison:
-    def __init__(self):
+    def __init__(self, *, platform_upgrade=False):
+        self.platform_upgrade = platform_upgrade
         self.errors = []
         self.additions = set()
 
@@ -127,6 +151,10 @@ class Comparison:
 
     def annotation(self, path, old, new, *, input_only=False):
         before, after = alternatives(old), alternatives(new)
+        if (self.platform_upgrade and path in ("hola_sdk.HolaPlatform.__init__.session",
+                                               "hola_sdk.AsyncHolaPlatform.__init__.session")
+                and before == {"hola_sdk._oauth._Session"} and after == {"hola_sdk._session._Session"}):
+            return
         if before == after:
             return
         if input_only and before < after:
@@ -144,6 +172,8 @@ class Comparison:
                 inspect.isasyncgenfunction(old) != inspect.isasyncgenfunction(new)):
             self.errors.append(f"{path} changed sync/async behavior")
         a, b = inspect.signature(old).parameters, inspect.signature(new).parameters
+        if self.platform_upgrade and path in ("hola_sdk.HolaPlatform.connect", "hola_sdk.AsyncHolaPlatform.connect"):
+            a = {key: value for key, value in a.items() if key not in ("base_url", "client_id", "scopes")}
         old_types, new_types = get_type_hints(old), get_type_hints(new)
         p = inspect.Parameter
         positional = (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
@@ -181,13 +211,19 @@ class Comparison:
             if not issubclass(new, Exception) or old.__base__.__name__ != new.__base__.__name__:
                 self.errors.append(f"{path} changed exception hierarchy")
         self.common(path, dict.fromkeys(instance_fields(old)), dict.fromkeys(instance_fields(new)))
-        a, b = dict(methods(old)), dict(methods(new))
+        a, b = dict(methods(old, path)), dict(methods(new, path))
+        if self.platform_upgrade and path in ("hola_sdk.HolaApp", "hola_sdk.AsyncHolaApp",
+                                             "hola_sdk.HolaPlatform", "hola_sdk.AsyncHolaPlatform"):
+            a.pop("revoke", None)
         for key in self.common(path, a, b):
             if a[key][0] != b[key][0]:
                 self.errors.append(f"{path}.{key} changed member kind")
             self.signature(f"{path}.{key}", a[key][1], b[key][1])
 
     def compare(self, old, new):
+        if self.platform_upgrade:
+            for name in ("hola_sdk.HolaOAuth", "hola_sdk.AsyncHolaOAuth", "hola_sdk.HolaOAuthError"):
+                old.pop(name, None)
         returned = returned_models(old)
         seen = set()
         for key in self.common("exports", old, new):
@@ -208,7 +244,13 @@ class Comparison:
 
 
 def compare(baseline, candidate):
-    result = Comparison()
+    def major(root):
+        project = root / "pyproject.toml"
+        if project.is_file():
+            return tomllib.loads(project.read_text(encoding="utf-8-sig"))["project"]["version"].partition(".")[0]
+
+    # All other transitions, including 2.x -> 2.x, retain strict checks.
+    result = Comparison(platform_upgrade=major(baseline) == "1" and major(candidate) == "2")
     try:
         result.compare(load(baseline, "_baseline"), load(candidate, "_candidate"))
     finally:
@@ -219,8 +261,32 @@ def compare(baseline, candidate):
 
 
 def self_test():
+    def old(base_url, client_id, *, scopes=(), timeout=60): pass
+    def new(*, timeout=60): pass
+
+    for upgrade, owner, expected in ((True, "HolaPlatform", False), (False, "HolaPlatform", True),
+                                     (True, "HolaClient", True)):
+        probe = Comparison(platform_upgrade=upgrade)
+        probe.signature("hola_sdk." + owner + ".connect", old, new)
+        if bool(probe.errors) != expected:
+            raise AssertionError("The 1.x -> 2.x exception must only cover the retired login API.")
+
     files = {
-        "__init__.py": 'from .client import Client, Error\n__all__ = ["Client", "Error"]',
+        "__init__.py": ('from .client import Client, Error\nfrom ._platform import HolaPlatform, AsyncHolaPlatform\n'
+                        '__all__ = ["Client", "Error", "HolaPlatform", "AsyncHolaPlatform"]'),
+        "_platform.py": dedent("""\
+            class _Store:
+                def __init__(self, pipe: "InternalPipe"): pass
+                def purchase(self, *, operation_id: str = "") -> int: pass
+            class _User:
+                async def get_server_ticket(self, challenge: str) -> str: pass
+            class HolaPlatform:
+                def __init__(self, pipe):
+                    self.store = _Store(pipe)
+            class AsyncHolaPlatform:
+                def __init__(self):
+                    self.user = _User()
+            """),
         "py.typed": "",
         "client.py": dedent("""\
             from functools import cached_property
@@ -259,6 +325,11 @@ def self_test():
         ("]) ->", "], extra: int | None = None) ->", 1),
         ('"id": int', '"id": int, "size": NotRequired[int]', 1),
         ('"Client", "Error"', '"Client"', -1),
+        ('operation_id: str = ""', 'op: str = ""', -1),
+        ("async def get_server_ticket", "def get_server_ticket", -1),
+        ("challenge: str", "challenge: bytes", -1),
+        ("def purchase", "def checkout", -1),
+        ("InternalPipe", "RenamedInternalPipe", 0),
         ("self.code = code", "self.other = code", -1),
         ("timeout: int = 60", "timeout: int = 30", -1),
         ("timeout: int = 60", "timeout: int", -1),

@@ -3,7 +3,6 @@
 Python 与 C# 均支持个人令牌和桌面应用授权。为其他用户开发的应用须先在「开发者中心 → 我的应用」登记并通过审核。
 
 - Windows 上接入应用中心，用 `HolaPlatform` 通过正在运行的 Hola Chat 登录，管理动态和游玩时长、云存档、成就、排行榜，也可请用户分享应用、邀请和战绩或逐笔确认内购。
-- 独立桌面应用可用 `HolaOAuth` 打开系统浏览器。两种授权入口默认都只读取本人 ID 和名称，另可申请查询果果余额。
 - 个人脚本可从「开发者中心 → 个人 API 令牌」创建令牌，按模块授予所需权限。完整令牌只显示一次。果果收款须另外申请开通。
 
 [下载最新稳定版 ZIP](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip) · [版本记录和安装包](https://github.com/ssaaxxx/hola-sdk/releases) · [查看变更](CHANGELOG.md)
@@ -19,18 +18,27 @@ Python 与 C# 均支持个人令牌和桌面应用授权。为其他用户开发
 
 在本说明所在目录运行 `python -m pip install ./python` 安装 Python 客户端。C# 应用可运行 `dotnet add ../MyApp/MyApp.csproj reference ./csharp/Hola.Sdk/Hola.Sdk.csproj`，请将示例中的应用项目路径换成实际值。
 
-- 显式传入网站根地址，末尾省略 `/api`。使用 HTTPS，仅本机调试可用 HTTP。应用中心需要和 Hola Chat 一致的站点源地址，其他入口可含部署子路径。个人脚本示例从 `HOLA_BASE_URL` 和 `HOLA_API_TOKEN` 读取地址和令牌。
+- 个人脚本显式传入网站根地址，末尾省略 `/api`。使用 HTTPS，仅本机调试可用 HTTP。个人令牌入口可含部署子路径。个人脚本示例从 `HOLA_BASE_URL` 和 `HOLA_API_TOKEN` 读取地址和令牌。
 - 可调用的操作取决于账号资格和用户授予的权限。网站会话、个人令牌管理和 WebSocket 请参照站内 `/docs/api`。
 - 不自动跟随重定向或重试写入。遇到网络中断、超时或失败，请按站内 `/docs/api/reference` 的接口说明核实原业务结果和重发条件。响应中如有请求编号，可在「个人 API 令牌 → 调用日志」查询。
 
 ## Windows 应用中心
 
-从 1.4.0 起，用户点击登录时可用公开的 Client ID 连接当前 Windows 会话中的 Hola Chat。请在应用运行期间保留连接。使用 Python 的 `with`、`async with` 或 C# 的 `using` 释放它。
+在「开发者中心 → 我的应用」登记应用，提交 Windows 版本供审核。站点须支持应用中心会话。用户登录 Hola Chat 0.4.30 或更高版本后，从应用中心启动应用。请在入口 EXE 进程内连接，子进程无法代为登录。客户端提供 `HOLA_BASE_URL` 和 `HOLA_CLIENT_ID`，SDK 自动核对站点与应用编号。手动设置这两个变量无法替代应用中心启动。
+
+基础登录自动完成，若用户曾撤销授权，再次启动需重新确认。基础资料 `profile` 只有账号标识和名称，不能查询钱包余额。应用可分别声明支持云存档 `cloud.save`、成就 `achievements` 和排行榜 `leaderboards`，无需用户逐项开启。成绩和已达成的成就公开，动态默认关闭，分享和购买逐次确认。进度也可由应用自行保存在本机或自己的服务器上。
+
+请按站点、应用编号和账号标识区分本机数据，名称只用于展示。会话凭据仅在 SDK 内存中使用，不可转交应用服务器。请勿记录凭据或登录票据。
+
+请在应用运行期间保留连接，用 Python 的 `with`、`async with` 或 C# 的 `using` 释放它。
 
 | 操作 | Python | C# |
 | --- | --- | --- |
-| 请求桌面授权 | `platform = HolaPlatform.connect(base_url, client_id)` | `using var platform = await HolaPlatform.ConnectAsync(baseUrl, clientId);` |
-| 读取本人资料 | `platform.user.get()` | `await platform.User.GetAsync()` |
+| 连接应用中心 | `platform = HolaPlatform.connect()` | `using var platform = await HolaPlatform.ConnectAsync();` |
+| 读取站点和应用编号 | `platform.base_url`、`platform.client_id` | `platform.BaseUrl`、`platform.ClientId` |
+| 读取登录时的用户 | `platform.user.id`、`platform.user.name` | `platform.User.Id`、`platform.User.Name` |
+| 从站点刷新资料 | `platform.user.get()` | `await platform.User.GetAsync()` |
+| 取得登录自建服务器的票据 | `platform.user.get_server_ticket(challenge)` | `await platform.User.GetServerTicketAsync(challenge)` |
 | 设置动态 | `platform.activity.set("旅行中")` | `await platform.Activity.SetAsync("旅行中")` |
 | 暂停和恢复 | `platform.activity.pause()`、`platform.activity.resume()` | `await platform.Activity.PauseAsync()`、`await platform.Activity.ResumeAsync()` |
 | 读取时长 | `platform.stats.get()` | `await platform.Stats.GetAsync()` |
@@ -43,26 +51,27 @@ Python 与 C# 均支持个人令牌和桌面应用授权。为其他用户开发
 | 按原购买编号查单 | `platform.store.get_order(op)` | `await platform.Store.GetOrderAsync(op)` |
 | 恢复永久商品与未消耗订单 | `platform.store.owned()` | `platform.Store.OwnedAsync()` |
 | 确认消耗 | `platform.store.consume(receipt, operation_id=consume_op)` | `await platform.Store.ConsumeAsync(receipt, operationId: consumeOp)` |
-| 撤销授权 | `platform.revoke()` | `await platform.RevokeAsync()` |
 
-默认只申请 `profile`。表中的云存档、成就、排行榜分别需要 `cloud.save`、`achievements`、`leaderboards`，先在开发者中心申请审核，再将所需权限和 `profile` 一起传入 `scopes`。每次分享都由用户选择会话并确认，不提供后台发消息权限。
-
-通过 `platform.app` 或 `platform.App` 复用同一份授权。接入者不能指定账号、回填时长或获取聊天登录凭据。需要支持应用中心接入的站点和新版 Hola Chat。未连接时不会自动改用浏览器。Python 也提供 `AsyncHolaPlatform`。
+Python 也提供 `AsyncHolaPlatform`。会话凭据仅在内存中保留，最长有效 5 分钟，SDK 在请求前按需通过原连接续期。账号、授权版本或范围变化时续期失败，请从应用中心重新启动。分享需本人选择会话并确认。
 
 内购仅供应用中心安装、由当前 Hola Chat 账号启动的已上架第三方应用主进程使用。需先开通开发者收款并上架商品，无需向用户申请余额权限。每次购买由用户在 Hola Chat 确认，保存独立的购买和消耗操作编号，结果不明时按购买编号查单。恢复与去重交付见 [Python 内购](python/README.md#应用内购买) 和 [C# 内购](csharp/README.md#应用内购买)。
 
-## 浏览器授权
+每账号在每个应用可用 4 个云存档槽，每槽最多 1 MiB。自建服务器可以通过一次性挑战和短时登录票据核验当前账号。票据仅用于登录，不能用于发货。完整流程见 [Python](python/README.md#登录自建应用服务器) 和 [C#](csharp/README.md#登录自建应用服务器)。
 
-从 1.4.0 起，在支持第三方应用授权的网站上，可以传入站点地址和公开的 Client ID。用户点击登录后，SDK 在本机临时监听浏览器回调并自动兑换授权码。请在发起登录的电脑上完成确认。默认只申请 `profile`。
+## 从 1.x 迁移
 
-| 操作 | Python | C# |
-| --- | --- | --- |
-| 创建登录入口 | `auth = HolaOAuth(base_url, client_id)` | `var auth = new HolaOAuth(baseUrl, clientId);` |
-| 获取应用实例 | `app = auth.login()` | `using var app = await auth.LoginAsync();` |
-| 读取本人资料 | `me = app.me()` | `var me = await app.MeAsync();` |
-| 撤销授权 | `app.revoke()` | `await app.RevokeAsync();` |
+个人令牌的资源和业务方法沿用原调用方式。C# 程序集升至 `2.0.0.0`，请更新引用并重新编译。
 
-仅需余额时再加 `wallet.read`。请参阅 [Python 同步和异步接入](python/README.md) 与 [C# 接入](csharp/README.md) 的完整示例。每次新授权替换该账号对同一应用的旧授权。关闭应用释放本地连接，撤销则同时结束站点授权。请勿把其他用户的个人令牌放进客户端。
+使用 1.4 的桌面应用请在升级前完成以下调整。
+
+| 原用法 | 2.0 起的接入方式 |
+| --- | --- |
+| `HolaOAuth`、`AsyncHolaOAuth` 浏览器登录，或向 `HolaPlatform` 传入站点、应用编号和权限 | 从应用中心启动并按上表连接。Python 异步入口用 `await AsyncHolaPlatform.connect()`。应用在开发者中心声明所需功能 |
+| 捕获 `HolaOAuthError` 或 `HolaOAuthException` | 应用连接和桌面操作改为捕获 `HolaPlatformError` 或 `HolaPlatformException`。站点 HTTP 错误仍按各语言说明处理 |
+| 调用 `revoke()` 或 `RevokeAsync()` | 退出应用时释放连接。用户在 Hola Chat 管理和撤销授权 |
+| 申请 `wallet.read` 读取余额 | 应用无法读取余额。内购通过 `platform.store` 或 `platform.Store` 请求用户确认 |
+
+保留未确认的操作编号、原参数和报价。重连后先核对站点、应用编号和账号标识，再按原购买编号查单。旧应用凭据已失效，单独回退到 1.4 无法在新版站点恢复浏览器登录。
 
 ## 个人令牌入口
 
@@ -126,7 +135,7 @@ Python 异步入口为 `async with AsyncHolaApp(base_url, token) as app:`，此�
 
 ## 版本与兼容性
 
-包版本在 Python 的 `pyproject.toml` 和 C# 的 `Hola.Sdk.csproj` 中，两种语言同步发布。API 契约日期由 `hola_sdk.API_VERSION` 和 `HolaClient.ApiVersion` 表示，标识生成时所用的接口说明。升级网站后，已有调用应继续运行。新增功能需要站点和本地 SDK 都已支持。
+包版本在 Python 的 `pyproject.toml` 和 C# 的 `Hola.Sdk.csproj` 中，两种语言同步发布。API 契约日期由 `hola_sdk.API_VERSION` 和 `HolaClient.ApiVersion` 表示，标识生成时所用的接口说明。同一主版本内保留原有用法。新增功能需要站点和本地 SDK 都已支持。
 
 | 版本变化 | 适用范围 | 调用方如何处理 |
 | --- | --- | --- |

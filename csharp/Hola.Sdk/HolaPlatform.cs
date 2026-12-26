@@ -35,10 +35,17 @@ public sealed class HolaPlatform : IDisposable
     /// <summary>提交分数和查询榜单。需 leaderboards。</summary>
     public PlatformLeaderboards Leaderboards { get; }
 
-    private HolaPlatform(HolaApp app, PlatformPipe pipe)
+    /// <summary>本次连接的站点源地址，不含末尾斜杠。</summary>
+    public string BaseUrl { get; }
+    /// <summary>应用中心提供的应用编号。</summary>
+    public string ClientId { get; }
+
+    private HolaPlatform(HolaApp app, PlatformPipe pipe, PlatformSession session, string origin)
     {
         App = app;
-        User = new(app);
+        User = new(app, session);
+        BaseUrl = origin;
+        ClientId = session.ClientId;
         Activity = new(pipe);
         Stats = new(pipe);
         Share = new(pipe);
@@ -48,49 +55,45 @@ public sealed class HolaPlatform : IDisposable
         Leaderboards = new(app.Api);
     }
 
-    /// <summary>通过本机已登录的 Hola Chat 请求授权，成功后开始计时。不会打开浏览器。</summary>
-    /// <param name="baseUrl">与聊天客户端一致的站点地址，仅含协议、主机和可选端口。</param>
-    /// <param name="clientId">已通过审核的第三方应用编号。</param>
-    /// <param name="scopes">默认仅 profile，按需增加 wallet.read、cloud.save、achievements 或 leaderboards。</param>
-    /// <param name="timeout">单次 HTTP 请求超时。桌面授权最多等待三分钟。</param>
-    /// <param name="maxReadRetries">只读资源的额外尝试次数，0～3。授权及动态操作不会重放。</param>
-    /// <param name="cancellationToken">取消等待。已确认的授权需另行撤销。</param>
-    public static Task<HolaPlatform> ConnectAsync(string baseUrl, string clientId,
-        IEnumerable<string>? scopes = null, TimeSpan? timeout = null, int maxReadRetries = 0,
+    /// <summary>连接启动此应用的 Windows 版 Hola Chat，成功后开始计时。</summary>
+    /// <param name="timeout">单次 HTTP 请求超时，默认 100 秒。</param>
+    /// <param name="maxReadRetries">只读资源的额外尝试次数，0～3。桌面操作与写入不会重放。</param>
+    /// <param name="cancellationToken">取消等待。</param>
+    public static Task<HolaPlatform> ConnectAsync(TimeSpan? timeout = null, int maxReadRetries = 0,
         CancellationToken cancellationToken = default) =>
-        ConnectPipeAsync(baseUrl, clientId, scopes, timeout, maxReadRetries, cancellationToken, null);
+        ConnectPipeAsync(Environment.GetEnvironmentVariable("HOLA_BASE_URL"),
+            Environment.GetEnvironmentVariable("HOLA_CLIENT_ID"), timeout, maxReadRetries, cancellationToken, null);
 
-    internal static async Task<HolaPlatform> ConnectPipeAsync(string baseUrl, string clientId,
-        IEnumerable<string>? scopes, TimeSpan? timeout, int maxReadRetries, CancellationToken ct, string? testPipe)
+    internal static async Task<HolaPlatform> ConnectPipeAsync(string? baseUrl, string? clientId,
+        TimeSpan? timeout, int maxReadRetries, CancellationToken ct, string? testPipe)
     {
+        if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(clientId))
+            throw new HolaPlatformException("desktop_unavailable");
         var site = HolaClient.SiteRoot(baseUrl);
-        if (site.AbsolutePath != "/" || baseUrl.TrimEnd('/').AsSpan(baseUrl.IndexOf("://", StringComparison.Ordinal) + 3).Contains('/'))
-            throw new ArgumentException("桌面授权需要站点根地址。", nameof(baseUrl));
-        if (clientId is not { Length: 36 } || !clientId.StartsWith("app-", StringComparison.Ordinal) ||
-            !PlatformLoginProof.ValidId(clientId[4..]))
-            throw new ArgumentException("请使用已通过审核的第三方应用编号。", nameof(clientId));
-        var scope = HolaOAuth.Scope(scopes);
+        var authority = baseUrl[(baseUrl.IndexOf("://", StringComparison.Ordinal) + 3)..];
+        if (site.AbsolutePath != "/" || authority.TrimEnd('/').Contains('/') || authority.Contains('%') ||
+            authority.TrimEnd('/').EndsWith(':') || site.Port == 0 || authority.EndsWith("//", StringComparison.Ordinal))
+            throw new ArgumentException("应用中心需要站点源地址。", nameof(baseUrl));
+        if (clientId != "hola-train" && (clientId.Length != 36 || !clientId.StartsWith("app-", StringComparison.Ordinal) ||
+            !PlatformProfile.ValidId(clientId[4..])))
+            throw new HolaPlatformException("invalid_client");
         HolaClient.ValidateReadRetries(maxReadRetries);
         ct.ThrowIfCancellationRequested();
-        if (!OperatingSystem.IsWindows()) throw new HolaOAuthException("unsupported_platform");
+        if (!OperatingSystem.IsWindows()) throw new HolaPlatformException("unsupported_platform");
         using var process = Process.GetCurrentProcess();
-        var name = testPipe ?? "Hola.Apps.1." + process.SessionId.ToString(CultureInfo.InvariantCulture);
-        var http = HolaClient.CreateHttp(site, timeout);
+        var name = testPipe ?? "Hola.Apps.2." + process.SessionId.ToString(CultureInfo.InvariantCulture);
+        var origin = new UriBuilder(site) { Host = site.IdnHost }.Uri.GetLeftPart(UriPartial.Authority);
+        var http = HolaClient.CreateHttp(new Uri(origin), timeout);
         PlatformPipe? pipe = null;
         try
         {
             http.MaxResponseContentBufferSize = PlatformData.ResponseLimit;
             pipe = new PlatformPipe(name);
-            var origin = new UriBuilder(site) { Host = site.IdnHost }.Uri.GetLeftPart(UriPartial.Authority);
-            var proof = PlatformLoginProof.Create();
-            var reply = await pipe.AuthorizeAsync(origin, clientId, scope, proof, ct).ConfigureAwait(false);
-            var grant = await proof.RedeemAsync(reply, (code, verifier) =>
-                OAuthSession.CreateAsync(http, clientId, scope, (code, "com.hola.apps:/oauth/callback", verifier), ct),
-                static result => result.Revision, static () => new HolaOAuthException("invalid_response"), ct)
-                .ConfigureAwait(false);
+            var grant = await pipe.ConnectAsync(origin, clientId, ct).ConfigureAwait(false);
             await pipe.SendAsync(true, "", ct, activating: true).ConfigureAwait(false);
-            grant.Desktop = pipe;
-            return new(new HolaApp(new HolaClient(http, grant) { MaxReadRetries = maxReadRetries }), pipe);
+            var session = new PlatformSession(pipe, clientId, grant);
+            var client = new HolaClient(http, session) { MaxReadRetries = maxReadRetries };
+            return new(new HolaApp(client), pipe, session, origin);
         }
         catch
         {
@@ -100,10 +103,11 @@ public sealed class HolaPlatform : IDisposable
         }
     }
 
-    /// <summary>结束计时并撤销本次应用授权。</summary>
-    public Task RevokeAsync(CancellationToken cancellationToken = default) => App.RevokeAsync(cancellationToken);
+    internal Task<T> TrainAsync<T>(HttpMethod method, string path, object? body, CancellationToken ct,
+        string? clientVersion = null, string? gameVersion = null) where T : class =>
+        App.Api.TrainAsync<T>(method, path, body, ct, clientVersion, gameVersion);
 
-    /// <summary>停止动态、计时并释放本机连接。不会撤销授权。</summary>
+    /// <summary>停止动态、计时并释放本机连接和会话。</summary>
     public void Dispose() => App.Dispose();
 }
 
@@ -111,10 +115,20 @@ public sealed class HolaPlatform : IDisposable
 public sealed class PlatformUser
 {
     private readonly HolaApp app;
-    internal PlatformUser(HolaApp app) => this.app = app;
+    private readonly PlatformSession session;
+    internal PlatformUser(HolaApp app, PlatformSession session) => (this.app, this.session) = (app, session);
+
+    /// <summary>本次连接的用户标识，无需额外请求。</summary>
+    public string Id => session.User.Id;
+    /// <summary>最近一次确认的用户名称，无需额外请求。</summary>
+    public string Name => session.User.Name;
 
     /// <summary>查询当前用户的标识和名称。</summary>
     public Task<HolaIdentity> GetAsync(CancellationToken cancellationToken = default) => app.MeAsync(cancellationToken);
+
+    /// <summary>凭应用服务器的一次性挑战获取短时登录票据，仅供该服务器核验登录。</summary>
+    public Task<string> GetServerTicketAsync(string challenge, CancellationToken cancellationToken = default) =>
+        app.Api.ServerTicketAsync(challenge, cancellationToken);
 }
 
 /// <summary>桌面动态。分享范围由聊天客户端和用户决定。</summary>
@@ -196,21 +210,17 @@ internal sealed class PlatformPipe(string name) : IDisposable
 
     public void Dispose() => pipe.Dispose();
 
-    internal Task<PlatformReceipt> AuthorizeAsync(string site, string clientId, string scope,
-        PlatformLoginProof proof, CancellationToken ct) => RequestAsync("connect", writer =>
-    {
-        writer.WriteString("site", site);
-        writer.WriteString("clientId", clientId);
-        writer.WriteString("scope", scope);
-        writer.WriteString("state", proof.State);
-        writer.WriteString("codeChallenge", proof.Challenge);
-    }, root =>
-    {
-        var code = root.GetProperty("code").GetString();
-        if (root.EnumerateObject().Count() != 4 || !OAuthSession.IsSecret(code, "hac_"))
-            throw new HolaOAuthException("invalid_response");
-        return new PlatformReceipt(root.GetProperty("state").GetString(), code, root.GetProperty("revision").GetString());
-    }, ConsentSeconds, ct);
+    internal bool Connected => pipe.IsConnected;
+
+    internal Task<PlatformGrant> ConnectAsync(string site, string clientId, CancellationToken ct) =>
+        RequestAsync("connect", writer =>
+        {
+            writer.WriteString("site", site);
+            writer.WriteString("clientId", clientId);
+        }, root => new PlatformGrant(root, clientId, null), ConsentSeconds, ct);
+
+    internal Task<PlatformGrant> RenewAsync(string clientId, PlatformGrant previous, CancellationToken ct) =>
+        RequestAsync("renew", _ => { }, root => new PlatformGrant(root, clientId, previous), ActivationSeconds, ct);
 
     internal Task<HolaPlayStats> SendAsync(bool? active, string detail, CancellationToken ct, bool activating = false) =>
         RequestAsync(active.HasValue ? "activity" : "stats", writer =>
@@ -223,7 +233,7 @@ internal sealed class PlatformPipe(string name) : IDisposable
             if (root.EnumerateObject().Count() != 3 ||
                 !root.GetProperty("elapsedSeconds").TryGetInt64(out var elapsed) ||
                 !root.GetProperty("totalSeconds").TryGetInt64(out var total) || elapsed < 0 || total < elapsed)
-                throw new HolaOAuthException("invalid_response");
+                throw new HolaPlatformException("invalid_response");
             return new HolaPlayStats(elapsed, total);
         }, activating ? ActivationSeconds : CommandSeconds, ct);
 
@@ -238,7 +248,7 @@ internal sealed class PlatformPipe(string name) : IDisposable
             writer.WriteString("kind", kind);
             writer.WriteString("text", text);
         }, root => root.EnumerateObject().Count() == 2
-            ? root.GetProperty("shared").GetBoolean() : throw new HolaOAuthException("invalid_response"),
+            ? root.GetProperty("shared").GetBoolean() : throw new HolaPlatformException("invalid_response"),
             ConsentSeconds, ct);
     }
 
@@ -264,13 +274,13 @@ internal sealed class PlatformPipe(string name) : IDisposable
             using (var writer = new Utf8JsonWriter(buffer))
             {
                 writer.WriteStartObject();
-                writer.WriteNumber("v", 1);
+                writer.WriteNumber("v", 2);
                 writer.WriteString("type", type);
                 payload(writer);
                 writer.WriteEndObject();
             }
             var length = checked((int)buffer.Length - 4);
-            if (length is < 1 or > Limit) throw new HolaOAuthException("invalid_request");
+            if (length is < 1 or > Limit) throw new HolaPlatformException("invalid_request");
             var bytes = buffer.GetBuffer();
             BinaryPrimitives.WriteInt32LittleEndian(bytes, length);
             sharing = type == "share" && pipe.IsConnected;
@@ -278,27 +288,28 @@ internal sealed class PlatformPipe(string name) : IDisposable
             await pipe.WriteAsync(bytes.AsMemory(0, length + 4), token).ConfigureAwait(false);
             await pipe.ReadExactlyAsync(bytes.AsMemory(0, 4), token).ConfigureAwait(false);
             length = BinaryPrimitives.ReadInt32LittleEndian(bytes);
-            if (length is < 1 or > Limit) throw new HolaOAuthException("invalid_response");
+            if (length is < 1 or > Limit) throw new HolaPlatformException("invalid_response");
             var reply = new byte[length];
             await pipe.ReadExactlyAsync(reply, token).ConfigureAwait(false);
             using var json = JsonDocument.Parse(reply);
             var root = json.RootElement;
-            if (!root.GetProperty("v").TryGetInt32(out var version) || version != 1)
-                throw new HolaOAuthException("invalid_response");
+            if (!root.GetProperty("v").TryGetInt32(out var version) || version != 2 ||
+                !PlatformSession.UniqueFields(root))
+                throw new HolaPlatformException("invalid_response");
             if (!root.TryGetProperty("error", out var error)) return parse(root);
             var value = error.GetString();
             if (type.StartsWith("store_", StringComparison.Ordinal) && root.EnumerateObject().Count() == 2 &&
-                value is "store_unavailable" or "store_conflict" or HolaOAuthException.StoreUnknown)
-                throw new HolaOAuthException(value);
-            if (sharing && value == HolaOAuthException.ShareUnknown && root.EnumerateObject().Count() == 2)
-                throw new HolaOAuthException(value);
+                value is "store_unavailable" or "store_conflict" or HolaPlatformException.StoreUnknown)
+                throw new HolaPlatformException(value);
+            if (sharing && value == HolaPlatformException.ShareUnknown && root.EnumerateObject().Count() == 2)
+                throw new HolaPlatformException(value);
             if (root.EnumerateObject().Count() == 2 && value is "invalid_request" or "invalid_client" or "site_mismatch"
                 or "access_denied" or "login_required" or "temporarily_unavailable" or "already_connected"
                 or "insufficient_scope" or "invalid_grant" or "unsupported_version")
-                throw new HolaOAuthException(value);
-            throw new HolaOAuthException("invalid_response");
+                throw new HolaPlatformException(value);
+            throw new HolaPlatformException("invalid_response");
         }
-        catch (HolaOAuthException error) when (error.Code is "store_conflict" or "store_unavailable")
+        catch (HolaPlatformException error) when (error.Code is "store_conflict" or "store_unavailable")
         {
             // A complete business rejection leaves the frame boundary intact.
             throw;
@@ -309,17 +320,17 @@ internal sealed class PlatformPipe(string name) : IDisposable
             if (ct.IsCancellationRequested) ct.ThrowIfCancellationRequested();
             if (storeWrite && error is OperationCanceledException or IOException or UnauthorizedAccessException
                 or TimeoutException or ObjectDisposedException or KeyNotFoundException or InvalidOperationException
-                or JsonException or HolaOAuthException { Code: "invalid_response" })
-                throw new HolaOAuthException(HolaOAuthException.StoreUnknown);
+                or JsonException or HolaPlatformException { Code: "invalid_response" })
+                throw new HolaPlatformException(HolaPlatformException.StoreUnknown);
             if (sharing && error is OperationCanceledException or IOException or UnauthorizedAccessException
                 or TimeoutException or KeyNotFoundException or InvalidOperationException or JsonException
-                or HolaOAuthException { Code: "invalid_response" })
-                throw new HolaOAuthException(HolaOAuthException.ShareUnknown);
-            if (error is OperationCanceledException) throw new HolaOAuthException("timeout");
+                or HolaPlatformException { Code: "invalid_response" })
+                throw new HolaPlatformException(HolaPlatformException.ShareUnknown);
+            if (error is OperationCanceledException) throw new HolaPlatformException("timeout");
             if (error is IOException or UnauthorizedAccessException or ObjectDisposedException or TimeoutException)
-                throw new HolaOAuthException(opening ? "desktop_unavailable" : "desktop_disconnected");
+                throw new HolaPlatformException(opening ? "desktop_unavailable" : "desktop_disconnected");
             if (error is KeyNotFoundException or InvalidOperationException or JsonException)
-                throw new HolaOAuthException("invalid_response");
+                throw new HolaPlatformException("invalid_response");
             throw;
         }
         finally { gate.Release(); }

@@ -4,12 +4,11 @@
 
 ## 选择入口
 
-个人脚本可直接传入站点地址和个人令牌。为其他用户开发的桌面应用可通过 Hola Chat 或系统浏览器授权。
+个人脚本可直接传入站点地址和个人令牌。为其他用户开发的桌面应用可通过 Windows 版 Hola Chat 接入。
 
 | 适用场景 | 同步入口 | 异步入口 |
 | --- | --- | --- |
-| Windows 应用中心登录、动态、时长、云存档、成就、排行榜和分享 | `HolaPlatform` | `AsyncHolaPlatform` |
-| 通过系统浏览器登录，读取获准的基本资料和余额 | `HolaOAuth` | `AsyncHolaOAuth` |
+| Windows 应用中心登录、动态、时长、云存档、成就、排行榜、分享和内购 | `HolaPlatform` | `AsyncHolaPlatform` |
 | 直接操作用户、会话、订单、钱包、农场和通知 | `HolaApp` | `AsyncHolaApp` |
 | 按 HTTP 接口传参、读取完整响应 | `app.api` 或独立的 `HolaClient` | `app.api` 或独立的 `AsyncHolaClient` |
 
@@ -17,16 +16,22 @@
 
 ## 版本与升级
 
+个人令牌调用方式不变。从 1.4 迁移桌面应用时，请确认站点支持应用中心会话。旧应用凭据已失效，回退 SDK 无法在新版站点恢复浏览器登录。
+
+- 用 `HolaPlatform.connect()` 或 `await AsyncHolaPlatform.connect()` 替换 `HolaOAuth`、`AsyncHolaOAuth` 登录。原来使用应用中心的代码也要移除 `base_url`、`client_id` 和 `scopes` 参数。
+- 连接和桌面操作的异常由 `HolaOAuthError` 改为 `HolaPlatformError`。站点 HTTP 错误仍用 `HolaApiError` 处理。
+- 移除 `revoke()` 调用，由用户在 Hola Chat 撤销授权。应用不再支持 `wallet.read`，内购由用户逐笔确认。
+
 在源码包的 `pyproject.toml` 查看 SDK 版本，安装后也可用 `importlib.metadata.version("hola-sdk")` 查询。版本号依次为主版本、次版本和修订号。同一主版本保留已发布的方法、位置参数、关键字名、默认行为和异常语义。新增可选参数优先使用仅限关键字的形式。响应字典可增加字段，按需读取已有键即可。
 
-`hola_sdk.API_VERSION` 表示生成时的 API 契约日期。升级服务端后，已有调用可以继续使用原 SDK。使用新增方法前，请同时核对站点接口和本地 SDK 版本。例如 1.1.0 增加 `client.notifications.set_wallet_threshold(threshold=100)`，需要站点提供单笔提醒门槛接口和通知读写权限。仅保存接收范围仍可使用原有方法。
+`hola_sdk.API_VERSION` 表示生成时的 API 契约日期。使用新增方法前，请同时核对站点接口和本地 SDK 版本。例如 1.1.0 增加 `client.notifications.set_wallet_threshold(threshold=100)`，需要站点提供单笔提醒门槛接口和通知读写权限。仅保存接收范围仍可使用原有方法。
 
 ## 安装与首次调用
 
-从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 1.4.0 时执行
+从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 2.0.1 时执行
 
 ```sh
-python -m pip install ./hola_sdk-1.4.0-py3-none-any.whl
+python -m pip install ./hola_sdk-2.0.1-py3-none-any.whl
 ```
 
 也可解压[最新正式版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，进入 `hola-sdk-release/python/`。使用主分支源码时进入 `hola-sdk-main/python/`。使用独立 Python 包时进入解压目录。在包含 `pyproject.toml` 的目录执行以下命令。
@@ -37,31 +42,33 @@ python -m pip install .
 
 ### Windows 应用中心
 
-从 1.4.0 起，可通过当前 Windows 会话里已登录的 Hola Chat 请求授权。在支持应用中心的站点登记应用，审核通过后配置 `HOLA_CLIENT_ID` 和 `HOLA_BASE_URL`。地址只含协议、主机和可选端口，必须与聊天客户端一致。请在用户点击登录后连接。
+在「开发者中心 → 我的应用」登记应用，提交 Windows 版本供审核。用户登录 Hola Chat 0.4.30 或更高版本后，从应用中心启动应用。打包时请确保解释器和 SDK 在入口 EXE 进程内运行。直接运行 `python.exe` 或由启动器派生子进程执行脚本都无法连接应用中心。
+
+客户端提供 `HOLA_BASE_URL` 和 `HOLA_CLIENT_ID`，SDK 自动核对站点与应用编号。手动设置这两个变量无法替代应用中心启动。
+
+基础登录自动完成，若用户曾撤销授权，再次启动需重新确认。基础资料 `profile` 只有账号标识和名称，不能查询钱包余额。应用可分别声明支持云存档 `cloud.save`、成就 `achievements` 和排行榜 `leaderboards`，无需用户逐项开启。成绩和已达成的成就公开，动态默认关闭，分享和购买逐次确认。进度也可由应用自行保存在本机或自己的服务器上。
+
+请用 `platform.base_url`、`platform.client_id` 和 `platform.user.id` 区分本机数据。重连后核对三者再恢复未完成的操作，名称只用于展示。会话凭据仅在 SDK 内存中使用，不可转交应用服务器。请勿记录凭据或登录票据。
 
 ```py
-import os
 from hola_sdk import HolaPlatform
 
-with HolaPlatform.connect(os.environ["HOLA_BASE_URL"], os.environ["HOLA_CLIENT_ID"]) as platform:
-    me = platform.user.get()
-    print(me.name)
+with HolaPlatform.connect() as platform:
+    print(platform.user.id, platform.user.name)
     platform.activity.set("旅行中")
     stats = platform.stats.get()
     print(stats.elapsed_seconds, stats.total_seconds)
 ```
 
-异步入口的所有操作都可以等待。实际应用请保持连接直到退出。
+异步入口的网络操作和桌面调用需要等待。实际应用请保持连接直到退出。
 
 ```py
 import asyncio
-import os
 from hola_sdk import AsyncHolaPlatform
 
 async def main():
-    site, client_id = os.environ["HOLA_BASE_URL"], os.environ["HOLA_CLIENT_ID"]
-    async with await AsyncHolaPlatform.connect(site, client_id) as platform:
-        print((await platform.user.get()).name)
+    async with await AsyncHolaPlatform.connect() as platform:
+        print(platform.user.id, platform.user.name)
         await platform.activity.pause()
         await platform.activity.resume()
         print((await platform.stats.get()).total_seconds)
@@ -69,21 +76,28 @@ async def main():
 asyncio.run(main())
 ```
 
-- 默认仅请求 `profile`。另需读取余额时，传入 `scopes=("profile", "wallet.read")` 并调用 `platform.app.wallet.balance()`。异步版本在调用前加 `await`。同一授权不提供聊天或支付权限。
 - 成功连接后自动计时。动态为单行纯文本，最多 48 个 Unicode 标量，首尾不能有空白，不含控制和格式字符。请勿填写敏感信息。`pause()` 暂停计时并清除动态，`resume()` 恢复计时和默认动态，`set(detail)` 也会恢复计时。时长依次为本次有效秒数和同一站点、账号、应用在本机累计的有效秒数，累计值包含本次。
-- 退出上下文或调用 `close()`、`await aclose()` 结束计时、释放连接与内存中的凭据。显式调用 `platform.revoke()` 才会同时撤销站点授权。已确认的授权也可在账号设置中撤销。
-- 桌面授权和每次分享最多各等待 3 分钟。首次启动计时需要客户端向站点确认授权，最多等待 60 秒。后续动态和计时请求最多各等待 5 秒。`timeout` 控制单次 HTTP 请求。通过 `HolaOAuthError.code` 区分 `desktop_unavailable`（打开新版 Hola Chat）、`login_required`（先登录）和 `access_denied`（用户拒绝）。取消、超时或断线后请核对授权状态，由用户决定是否重新连接。不会自动打开浏览器。
+- 连接时取得的账号标识和名称可直接读取。若需刷新显示名称，可调用 `platform.user.get()`，异步时加 `await`。
+- 保持连接直到退出。会话凭据最长有效 5 分钟，SDK 会在请求前按需向原 Hola Chat 续期。账号、授权版本或权限变化时停止续期。退出 `with` 或 `async with` 后释放连接及凭据。需撤销授权时由用户在 Hola Chat 操作。
+- 捕获 `HolaPlatformError` 后可按 `code` 核对原因。`desktop_unavailable` 提示从新版应用中心启动，`login_required` 提示先登录，`insufficient_scope` 表示当前应用缺少权限。断开后请核对原业务结果，再从应用中心重新启动。不会自动重放购买或分享。
+
+#### 登录自建应用服务器
+
+1. 应用服务器为本次登录生成 32 字节安全随机数，转为 64 位小写十六进制 `challenge`，与待登录会话绑定并设短时过期。
+2. 客户端用 `platform.user.get_server_ticket(challenge)`（异步调用时加 `await`）请求 60 秒内有效的一次性登录票据，仅通过 HTTPS 交给自己的应用服务器。同一账号在本应用新取票据后，旧票据失效。
+3. 应用服务器向预先配置的可信 Hola 站点发送 `POST /api/platform/verify`，JSON 请求体为 `{"ticket":"返回的票据","clientId":"已登记的应用编号","challenge":"原挑战值"}`。不带 Cookie 或 Authorization。站点、应用编号和挑战值都由服务端确定。
+4. 仅当核验成功、返回的 `clientId` 一致且 `userId` 有效时，原子核销本次挑战，再为该用户创建会话。核验失败、超时、挑战已消耗或信息不符时拒绝登录，重试使用新挑战。
+
+票据仅用于登录。客户端上报的账号标识和本机购买回执都不能作为应用服务器的发货凭证。
 
 #### 云存档、成就和排行榜
 
-三项权限可独立申请，登录时只请求已经审核且需要的权限。以下示例初始化一个存档，随后上报一项成就和一次分数。异步入口的方法同名，调用时加 `await`。
+示例要求应用声明支持上述三项功能。代码先初始化一个存档，随后上报一项成就和一次分数。异步入口的方法同名，调用时加 `await`。
 
 ```py
-import os
 from hola_sdk import HolaPlatform
 
-scopes = ("profile", "cloud.save", "achievements", "leaderboards")
-with HolaPlatform.connect(os.environ["HOLA_BASE_URL"], os.environ["HOLA_CLIENT_ID"], scopes=scopes) as platform:
+with HolaPlatform.connect() as platform:
     save = platform.cloud.load("main")
     if save is None:
         platform.cloud.save("main", b'{"level":1}')
@@ -97,18 +111,18 @@ with HolaPlatform.connect(os.environ["HOLA_BASE_URL"], os.environ["HOLA_CLIENT_I
 ```
 
 - 存档槽、成就和榜单标识以小写字母开头，只含小写字母、数字、下划线或连字符，最多 48 位。数据按应用隔离。
-- `cloud.list()` 只列出摘要。每账号在本应用最多 16 个槽，每槽最多 256 KiB 原始字节。`cloud.load(slot)` 仅在站点明确确认缺档时返回 `None`。`cloud.save(slot, data)` 使用该连接最近读取或保存的版本，尚未读写过时仅创建。可显式传 `expected_version=save.version`，空串仅创建。遇到 HTTP 409 `cloud_version_conflict` 时重新读取，比较内容后再决定是否写入。并发编辑请显式传入每份内容对应的原版本。
+- `cloud.list()` 只列出摘要。每账号在本应用可使用 4 个槽，每槽最多 1 MiB 原始数据。原有超过 4 槽的账号仍可读取并原位更新，总量不能超过 4 MiB。`cloud.load(slot)` 仅在站点明确确认缺档时返回 `None`。`cloud.save(slot, data)` 使用该连接最近读取或保存的版本，尚未读写过时仅创建。可显式传 `expected_version=save.version`，空串仅创建。遇到 HTTP 409 `cloud_version_conflict` 时重新读取，比较内容后再决定是否写入。并发编辑请显式传入每份内容对应的原版本。
 - `achievements.list()` 列出进度。最多 128 项，首次上报指定固定目标，范围为 1～10 亿。传入 0 到目标之间的累计值，进度只增不减。单次成就用 `achievements.unlock("first_trip")`，已有目标时用 `achievements.unlock("travel", target=5)`。通过 `progress.unlocked` 判断是否完成。
 - 每账号在本应用最多参与 16 个榜单。分数为 0～10 亿的整数，保留全期和当月最高分。榜单默认取全站前 20 名，`audience` 可选 `global` 或 `friends`，`season` 为 `all` 或 UTC 自然月 `YYYY-MM`，`limit` 为 1～100。
 - 写入可传 `operation_id`，省略时自动生成。可用 `uuid.uuid4().hex` 事先分配并保留操作编号和原参数。异常可通过 `getattr(error, "operation_id", None)` 核对。超时或取消后操作可能已提交，SDK 不会自动重放。重试时使用原编号、原参数和原存档版本。同一站点、应用和账号下，三类写入共用操作编号，换操作时请用新编号。
 
-用户主动点击分享时调用 `platform.share.app()`、`platform.share.invite("一起旅行吧")` 或 `platform.share.result("今天走了 42 公里")`。内容为不含链接的单行文字，最多 120 个 Unicode 标量，只有分享应用可省略。用户在 Hola Chat 内选择会话并确认，取消返回 `False`。分享和新增权限需要支持这些功能的桌面端和站点。旧桌面端可能在收到分享请求时断开连接。
+用户主动点击分享时调用 `platform.share.app()`、`platform.share.invite("一起旅行吧")` 或 `platform.share.result("今天走了 42 公里")`。内容为不含链接的单行文字，最多 120 个 Unicode 标量，只有分享应用可省略。用户在 Hola Chat 内选择会话并确认，取消返回 `False`。
 
-若 `HolaOAuthError.code` 为 `share_outcome_unknown`，分享结果尚未确认。发出请求后断线、超时或收到损坏的回执也会触发此错误。消息可能已送达，请让用户先核对聊天记录，不要自动重发。取消异步等待也无法撤回已发送的消息。
+若 `HolaPlatformError.code` 为 `share_outcome_unknown`，分享结果尚未确认。发出请求后断线、超时或收到损坏的回执也会触发此错误。消息可能已送达，请让用户先核对聊天记录，不要自动重发。取消异步等待也无法撤回已发送的消息。
 
 ### 应用内购买
 
-仅限通过应用中心安装、由当前 Hola Chat 账号启动的已上架第三方应用当前版本。先开通开发者收款，在开发者中心提交商品并等待上架。请将 SDK 和解释器打包为由入口 EXE 在本进程运行的 Windows 程序。直接启动 `python.exe`、派生子进程执行脚本或由解包器启动另一个进程都无法发起内购。需要支持内购的站点和客户端，默认的 `profile` 即可。应用无法通过这组接口读取余额或自行扣款。
+仅限通过应用中心安装、由当前 Hola Chat 账号启动的已上架第三方应用当前版本。先开通开发者收款，在开发者中心提交商品并等待上架。站点和客户端支持内购时，默认的 `profile` 即可请求购买。应用无法通过这组接口读取余额或自行扣款。
 
 取得报价后展示名称、果果价格和类型。在用户点击购买时再提交同一份报价。永久商品为 `permanent`，消耗品为 `consumable`。以下示例使用上文连接的 `platform` 和示例商品编号 `star_train`，请换成自己的在售商品编号。
 
@@ -129,49 +143,12 @@ def buy_after_click(product, save_pending):
 ```
 
 - 每笔新购买都需要用户在 Hola Chat 确认，明确取消返回 `paid=False`。操作编号为非全零的 32 位小写十六进制。省略时 SDK 自动生成，异常可用 `getattr(error, "operation_id", None)` 核对。为支持崩溃恢复，建议在提交前自行保存。
-- 超时、断开、取消等待或 `HolaOAuthError.code == "store_outcome_unknown"` 时，保留原请求。收到不匹配的回执后，SDK 会关闭桌面连接。重新连接并核对站点、应用和账号后，用 `platform.store.get_order(op)` 查询原购买。返回 `None` 只说明暂未查到付款，不能据此换号重买。
+- 超时、断开、取消等待或 `HolaPlatformError.code == "store_outcome_unknown"` 时，保留原请求。收到不匹配的回执后，SDK 会关闭桌面连接。重新连接并核对站点、应用和账号后，用 `platform.store.get_order(op)` 查询原购买。返回 `None` 只说明暂未查到付款，不能据此换号重买。
 - 若 `store_conflict`，可在原连接上核对订单。商品变化时重新展示报价并等待用户选择。若 `store_unavailable`，检查应用启动方式、当前版本及商品可用性。旧客户端可能断开连接。
 - `paid` 表示该订单已付款。同号重查可能返回已交付或已消耗的订单。核对 `receipt.product` 和 `receipt.operation_id`，跳过 `receipt.consumed`，按 `receipt.order_id` 将发货与去重记录一起持久化。
 - `for receipt in platform.store.owned()` 按需读取永久商品和未确认消耗的回执。永久权益按商品编号恢复，消耗品按订单号去重。遍历失败请保留已有权益。回执仅供本机应用使用，第三方服务器不能直接信任客户端上传的回执。
 - 仅在消耗品交付完成后，使用另存的新编号调用 `platform.store.consume(receipt, operation_id=consume_op)`。若中断，先按原购买编号查询 `receipt.consumed`。未消耗且业务已交付时，用刚查到的回执和同一消耗编号继续确认。消耗回执中的 `operation_id` 始终是购买编号。报价和回执仅供当前连接使用，重连后重新读取。
 - `AsyncHolaPlatform` 下对单次操作加 `await`，恢复使用 `async for receipt in platform.store.owned()`。写操作不会自动重放。
-
-### 浏览器授权
-
-从 1.4.0 开始，可以在支持第三方应用授权的站点申请应用。待审核通过后，将站点地址和应用编号分别设为 `HOLA_BASE_URL` 和 `HOLA_CLIENT_ID`。下面的示例需要基本资料和余额两项权限。
-
-```py
-import os
-from hola_sdk import HolaOAuth
-
-auth = HolaOAuth(os.environ["HOLA_BASE_URL"], os.environ["HOLA_CLIENT_ID"])
-with auth.login(scopes=["profile", "wallet.read"]) as app:
-    me = app.me()
-    print(me.name, app.wallet.balance())
-```
-
-若只需识别用户，调用 `auth.login()` 即可，默认只请求必选的 `profile`。用站点地址与 `me.id` 一起区分账号，`me.name` 用于展示。`wallet.read` 当前仅允许余额简查，可调用 `app.wallet.balance()` 或 `app.api.wallet.read_balance()`。其余钱包、聊天等资源仍需个人令牌。
-
-在异步程序中可这样调用。
-
-```py
-import asyncio
-import os
-from hola_sdk import AsyncHolaOAuth
-
-async def main():
-    auth = AsyncHolaOAuth(os.environ["HOLA_BASE_URL"], os.environ["HOLA_CLIENT_ID"])
-    async with await auth.login() as app:
-        print((await app.me()).name)
-
-asyncio.run(main())
-```
-
-- 在有浏览器的用户设备上运行。SDK 只在 `127.0.0.1` 临时端口等待回调，核对站点、请求状态后用 PKCE 兑换一次性授权码。默认等待 180 秒，可用 `login(timeout=90)` 调整。不要记录网址、回调或令牌。
-- 自定义打开方式可传同步函数 `open_browser(url)`。该函数在工作线程中执行，返回 `False` 表示打开失败。等待浏览器期间超时或取消，SDK 会关闭监听并停止登录，但无法强制中止外部启动函数。请让它及时返回，否则同一授权实例再次登录会报 `browser_error`，直至它结束。
-- 令牌只保存在本次应用实例的内存中。`app.api` 与高层方法共用授权，普通读取可并发。需要续期时，SDK 先等待已发出的读取完成，避免旧令牌提前失效。退出上下文只释放空闲连接。若要结束授权，调用 `app.revoke()` 或 `await app.revoke()`，也可在网站账号设置中撤销。
-- 授权失败可捕获 `HolaOAuthError`。检查 `code`，例如 `access_denied` 表示用户取消，`timeout` 表示等待超时，`insufficient_scope` 表示当前授权不支持该操作。续期结果不明时 SDK 停止使用该授权，需重新调用 `login()`。撤销结果不明时先在账号设置中核对。请求受保护的接口时仍可能遇到 `HolaApiError`，例如授权已失效时的 HTTP 401。
-- 续期或撤销遇到 HTTP 429 且站点明确返回 `rate_limited`、未受理本次请求时，SDK 抛出 `HolaOAuthError`。等待 `exc.retry_after` 指示的秒数后，续期限流可再次调用原读取方法，撤销限流只可再次手动调用 `revoke()`，当前实例不能继续读取或续期。等待期间重复调用不会再次请求相应接口，SDK 也不会自动重放请求。
 
 ### 个人令牌
 

@@ -1,24 +1,25 @@
-"""Windows desktop application sessions. The pipe never carries OAuth bearer credentials."""
+"""Windows desktop application sessions. Connect only through the launching Hola Chat."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+import asyncio
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 import os
-import secrets
+import re
 from threading import Event, Lock
 import time
 from typing import Self
 import unicodedata
 
-from ._oauth import _Credentials, _OAuth, _Session, _proof, _scope, _secret, _valid_id
+from ._session import _Session, _credentials, _valid_id
 from ._platform_data import (
     _Achievements, _AsyncAchievements, _AsyncCloud, _AsyncLeaderboards, _Cloud, _Leaderboards,
 )
 from ._platform_store import _AsyncStore, _Store, _STORE_ERRORS
-from ._transport import HolaOAuthError, _json_object, _remaining
+from ._transport import HolaPlatformError, _Transport, _json_object, _remaining, _site, _validate_options
 from ._workflows import _AsyncResource, _async_method, _run
 from .app import AsyncHolaApp, HolaApp, HolaIdentity
 
@@ -41,16 +42,16 @@ _ERRORS = {
 }
 
 
-def _invalid() -> HolaOAuthError:
-    return HolaOAuthError("invalid_response", "桌面授权响应无效")
+def _invalid() -> HolaPlatformError:
+    return HolaPlatformError("invalid_response", "桌面授权响应无效")
 
 
-def _disconnected() -> HolaOAuthError:
-    return HolaOAuthError("desktop_disconnected", "与 Hola Chat 的连接已断开")
+def _disconnected() -> HolaPlatformError:
+    return HolaPlatformError("desktop_disconnected", "与 Hola Chat 的连接已断开")
 
 
-def _unknown_share() -> HolaOAuthError:
-    return HolaOAuthError("share_outcome_unknown", "无法确认分享结果，消息可能已送达。请先核对聊天记录，不要自动重发。")
+def _unknown_share() -> HolaPlatformError:
+    return HolaPlatformError("share_outcome_unknown", "无法确认分享结果，消息可能已送达。请先核对聊天记录，不要自动重发。")
 
 
 def _name() -> str:
@@ -58,7 +59,7 @@ def _name() -> str:
     session = c.c_uint32()
     if not c.windll.kernel32.ProcessIdToSessionId(os.getpid(), c.byref(session)):
         raise OSError
-    return rf"\\.\pipe\Hola.Apps.1.{session.value}"
+    return rf"\\.\pipe\Hola.Apps.2.{session.value}"
 
 
 def _same_owner(handle: int) -> bool:
@@ -90,7 +91,7 @@ def _same_owner(handle: int) -> bool:
 class _Pipe:
     def __init__(self):
         if os.name != "nt":
-            raise HolaOAuthError("unsupported_platform", "应用中心连接需要 Windows")
+            raise HolaPlatformError("unsupported_platform", "应用中心连接需要 Windows")
         import _winapi as win
         self._lock = Lock()
         self._stop = Event()
@@ -103,7 +104,11 @@ class _Pipe:
                 raise OSError
         except OSError:
             self.close()
-            raise HolaOAuthError("desktop_unavailable", "请先打开并登录当前 Windows 用户的 Hola Chat") from None
+            raise HolaPlatformError("desktop_unavailable", "请先打开并登录当前 Windows 用户的 Hola Chat") from None
+
+    @property
+    def connected(self) -> bool:
+        return not self._stop.is_set() and self._handle is not None
 
     def _release(self) -> None:
         if self._handle is not None:
@@ -111,10 +116,15 @@ class _Pipe:
             handle, self._handle = self._handle, None
             win.CloseHandle(handle)
 
-    def close(self) -> None:
+    def close(self, *, wait: bool = True) -> bool:
         self._stop.set()
-        with self._lock:
+        if not self._lock.acquire(blocking=wait):
+            return False
+        try:
             self._release()
+            return True
+        finally:
+            self._lock.release()
 
     def __del__(self):
         if getattr(self, "_handle", None) is not None:
@@ -129,7 +139,7 @@ class _Pipe:
                     raise _disconnected()
                 left = deadline - time.monotonic()
                 if left <= 0:
-                    raise HolaOAuthError("timeout", "等待聊天客户端超时，请核对授权结果")
+                    raise HolaPlatformError("timeout", "等待聊天客户端超时，请核对授权结果")
                 status = win.WaitForSingleObject(operation.event, min(100, int(left * 1000) + 1))
                 if status == win.WAIT_OBJECT_0:
                     break
@@ -166,7 +176,7 @@ class _Pipe:
         # The pipe has no sequence numbers. Verify the reply against the order
         # before allowing another exchange, and retire the pipe on mismatch.
         import _winapi as win
-        body = json.dumps({"v": 1, "type": kind, **fields}, ensure_ascii=False).encode("utf-8")
+        body = json.dumps({"v": 2, "type": kind, **fields}, ensure_ascii=False).encode("utf-8")
         if len(body) > _LIMIT:
             raise ValueError("桌面请求过长")
         frame = len(body).to_bytes(4, "little") + body
@@ -187,8 +197,8 @@ class _Pipe:
                 raise _invalid()
             raw = self._read(length, deadline)
             yield _response(raw, kind)
-        except (OSError, HolaOAuthError) as error:
-            if isinstance(error, HolaOAuthError) and error.code in {"store_conflict", "store_unavailable"}:
+        except (OSError, HolaPlatformError) as error:
+            if isinstance(error, HolaPlatformError) and error.code in {"store_conflict", "store_unavailable"}:
                 raise
             self._release()
             if sharing and (isinstance(error, OSError) or error.code in ("timeout", "desktop_disconnected", "invalid_response")):
@@ -208,23 +218,20 @@ def _response(raw: bytes, kind: str) -> dict:
         result = json.loads(raw.decode("utf-8"), object_pairs_hook=_json_object)
     except (ValueError, RecursionError):
         raise _invalid() from None
-    if not isinstance(result, dict) or type(result.get("v")) is not int or result["v"] != 1:
+    if not isinstance(result, dict) or type(result.get("v")) is not int or result["v"] != 2:
         raise _invalid()
     if "error" in result:
         error = result["error"]
         if len(result) == 2 and kind == "share" and error == "share_outcome_unknown":
             raise _unknown_share()
         if len(result) == 2 and kind.startswith("store_") and isinstance(error, str) and error in _STORE_ERRORS:
-            raise HolaOAuthError(error, _STORE_ERRORS[error])
+            raise HolaPlatformError(error, _STORE_ERRORS[error])
         if len(result) != 2 or not isinstance(error, str) or error not in _ERRORS:
             raise _invalid()
-        raise HolaOAuthError(error, _ERRORS[error])
-    if kind == "connect":
-        revision = result.get("revision")
-        if (len(result) != 4 or not _secret(result.get("code"), "hac_") or
-                not isinstance(result.get("state"), str) or not result["state"].isascii() or
-                not _valid_id(revision)):
-            raise _invalid()
+        raise HolaPlatformError(error, _ERRORS[error])
+    if kind in ("connect", "renew"):
+        # Session-specific identity and scope are checked under the same pipe lock.
+        return result
     elif kind == "share":
         if len(result) != 2 or type(result.get("shared")) is not bool:
             raise _invalid()
@@ -322,44 +329,90 @@ class _AsyncActivity(_AsyncResource[_Activity]):
     resume = _async_method(_Activity.resume)
 
 
-class _User:
-    def __init__(self, app: HolaApp):
+class _Identity:
+    def __init__(self, session: _Session):
+        self._session = session
+
+    @property
+    def id(self) -> str:
+        """当前账号的站点内标识，无需网络请求。"""
+        return self._session.user_id
+
+    @property
+    def name(self) -> str:
+        """最近一次确认的名称，无需网络请求。"""
+        return self._session.name
+
+
+def _server_ticket(api: _Transport, challenge: str) -> str:
+    if not isinstance(challenge, str) or not re.fullmatch(r"[0-9a-f]{64}", challenge):
+        raise ValueError("challenge 必须是应用服务器生成的 64 位小写十六进制随机值")
+    reply = api._request("POST", "/api/platform/tickets", body={"challenge": challenge},
+                         content_type="application/json")
+    ticket = reply.get("ticket")
+    expires = reply.get("expiresIn")
+    if (not isinstance(ticket, str) or not re.fullmatch(r"hpi_[A-Za-z0-9_-]{1,2044}", ticket)
+            or type(expires) is not int or expires != 60):
+        raise HolaPlatformError("invalid_response", "登录票据响应无效")
+    return ticket
+
+
+class _User(_Identity):
+    def __init__(self, app: HolaApp, session: _Session):
+        super().__init__(session)
         self._app = app
 
     def get(self) -> HolaIdentity:
-        """读取当前账号标识和名称。"""
+        """向站点核对当前账号标识和名称。"""
         return self._app.me()
 
+    def get_server_ticket(self, challenge: str) -> str:
+        """凭应用服务器的一次性挑战获取短时登录票据，仅供该服务器核验登录。"""
+        return _server_ticket(self._app.api, challenge)
 
-class _AsyncUser:
-    def __init__(self, app: AsyncHolaApp):
+
+class _AsyncUser(_Identity):
+    def __init__(self, app: AsyncHolaApp, session: _Session):
+        super().__init__(session)
         self._app = app
 
     async def get(self) -> HolaIdentity:
-        """读取当前账号标识和名称。"""
+        """向站点核对当前账号标识和名称。"""
         return await self._app.me()
 
+    async def get_server_ticket(self, challenge: str) -> str:
+        """凭应用服务器的一次性挑战获取短时登录票据，仅供该服务器核验登录。"""
+        return await _run(_server_ticket, self._app.api._client, challenge)
 
-def _connect(auth: _OAuth, scopes: Sequence[str]) -> tuple[_Pipe, _Session, _Credentials]:
-    if auth._site[3] or not auth._client_id.startswith("app-") or not _valid_id(auth._client_id[4:]):
-        raise ValueError("请提供站点根地址和第三方应用编号")
-    scope = _scope(scopes)
+
+def _connect(timeout: float | None, retries: int, asynchronous: bool):
+    base_url = os.environ.get("HOLA_BASE_URL")
+    client_id = os.environ.get("HOLA_CLIENT_ID")
+    if not base_url or not client_id:
+        raise HolaPlatformError("desktop_unavailable", "请从 Hola Chat 应用中心启动程序")
+    _validate_options(timeout, retries)
+    scheme, host, port, prefix = _site(base_url)
+    if prefix or base_url.endswith("//"):
+        raise ValueError("应用中心需要站点源地址")
+    if client_id != "hola-train" and not (client_id.startswith("app-") and _valid_id(client_id[4:])):
+        raise HolaPlatformError("invalid_client", "应用编号无效")
+    authority = f"[{host}]" if ":" in host else host
+    if port and port != (443 if scheme == "https" else 80):
+        authority += f":{port}"
+    origin = f"{scheme}://{authority}"
     _remaining()
     pipe = _Pipe()
     try:
-        state, verifier, challenge = _proof()
-        response = pipe.request("connect", timeout=_CONSENT_SECONDS, site=auth._issuer, clientId=auth._client_id, scope=scope,
-                                state=state, codeChallenge=challenge)
-        if not secrets.compare_digest(response["state"], state):
-            raise _invalid()
-        credentials = auth._exchange(scope, grant_type="authorization_code", code=response["code"],
-                                     redirect_uri="com.hola.apps:/oauth/callback", code_verifier=verifier)
-        if credentials.revision != response["revision"]:
-            raise _invalid()
+        with pipe.exchange("connect", timeout=_CONSENT_SECONDS, site=origin, clientId=client_id) as reply:
+            grant = _credentials(reply, client_id)
         pipe.request("activity", timeout=_ACTIVATION_SECONDS, active=True, detail="")
-        session = _Session(auth, scope, credentials)
-        session.close_desktop = pipe.close
-        return pipe, session, credentials
+        _remaining()
+        session = _Session(pipe, client_id, grant)
+        app_type = AsyncHolaApp if asynchronous else HolaApp
+        app = app_type(origin, grant.access, timeout=timeout, max_read_retries=retries)
+        api = app.api._client if isinstance(app, AsyncHolaApp) else app.api
+        api._session, api._token = session, ""
+        return app, pipe, session
     except BaseException:
         pipe.close()
         raise
@@ -370,7 +423,7 @@ class HolaPlatform:
 
     def __init__(self, app: HolaApp, pipe: _Pipe, session: _Session):
         self.app = app
-        self.user = _User(app)
+        self.user = _User(app, session)
         self.activity = _Activity(pipe)
         self.stats = _Stats(pipe)
         self.share = _Share(pipe)
@@ -378,29 +431,27 @@ class HolaPlatform:
         self.cloud = _Cloud(app.api)
         self.achievements = _Achievements(app.api)
         self.leaderboards = _Leaderboards(app.api)
-        self._pipe, self._session = pipe, session
+        self._session = session
 
     @classmethod
-    def connect(cls, base_url: str, client_id: str, *, scopes: Sequence[str] = ("profile",),
-                timeout: float | None = 60, max_read_retries: int = 0) -> Self:
-        """在 Windows 上等待用户确认，成功后开始计时。timeout 限制单次 HTTP 请求。"""
-        auth = _OAuth(base_url, client_id, timeout=timeout, max_read_retries=max_read_retries)
-        pipe, session, grant = _connect(auth, scopes)
-        app = HolaApp(base_url, grant.access, timeout=timeout, max_read_retries=max_read_retries)
-        app.api._oauth, app.api._token = session, ""
-        return cls(app, pipe, session)
+    def connect(cls, *, timeout: float | None = 60, max_read_retries: int = 0) -> Self:
+        """连接启动应用的 Windows 版 Hola Chat。timeout 限制单次 HTTP 请求。"""
+        return cls(*_connect(timeout, max_read_retries, False))
 
-    def revoke(self) -> None:
-        """结束计时并撤销当前应用授权。"""
-        self.app.revoke()
+    @property
+    def client_id(self) -> str:
+        return self._session.client_id
+
+    @property
+    def base_url(self) -> str:
+        return self.app.api._root
 
     def __enter__(self) -> Self:
         self.app.__enter__()
         return self
 
     def close(self) -> None:
-        """停止动态和计时、释放连接。授权保留。"""
-        self._pipe.close()
+        """停止动态和计时、释放连接及会话。"""
         self._session.forget()
         self.app.__exit__()
 
@@ -413,7 +464,7 @@ class AsyncHolaPlatform:
 
     def __init__(self, app: AsyncHolaApp, pipe: _Pipe, session: _Session):
         self.app = app
-        self.user = _AsyncUser(app)
+        self.user = _AsyncUser(app, session)
         self.activity = _AsyncActivity(_Activity(pipe))
         self.stats = _AsyncStats(_Stats(pipe))
         self.share = _AsyncShare(_Share(pipe))
@@ -421,31 +472,35 @@ class AsyncHolaPlatform:
         self.cloud = _AsyncCloud(_Cloud(app.api._client))
         self.achievements = _AsyncAchievements(_Achievements(app.api._client))
         self.leaderboards = _AsyncLeaderboards(_Leaderboards(app.api._client))
-        self._pipe, self._session = pipe, session
+        self._session = session
 
     @classmethod
-    async def connect(cls, base_url: str, client_id: str, *, scopes: Sequence[str] = ("profile",),
-                      timeout: float | None = 60, max_read_retries: int = 0) -> Self:
-        """异步等待桌面授权与凭据兑换，成功后开始计时。"""
-        auth = _OAuth(base_url, client_id, timeout=timeout, max_read_retries=max_read_retries)
-        pipe, session, grant = await _run(_connect, auth, scopes)
-        app = AsyncHolaApp(base_url, grant.access, timeout=timeout, max_read_retries=max_read_retries)
-        app.api._client._oauth, app.api._client._token = session, ""
-        return cls(app, pipe, session)
+    async def connect(cls, *, timeout: float | None = 60, max_read_retries: int = 0) -> Self:
+        """异步连接启动应用的 Windows 版 Hola Chat。"""
+        return cls(*await _run(_connect, timeout, max_read_retries, True))
 
-    async def revoke(self) -> None:
-        """结束计时并撤销当前应用授权。"""
-        await self.app.revoke()
+    @property
+    def client_id(self) -> str:
+        return self._session.client_id
+
+    @property
+    def base_url(self) -> str:
+        return self.app.api._client._root
 
     async def __aenter__(self) -> Self:
         await self.app.__aenter__()
         return self
 
     async def aclose(self) -> None:
-        """停止动态和计时、释放连接。授权保留。"""
-        await _run(self._pipe.close)
-        await _run(self._session.forget)
-        await self.app.__aexit__()
+        """停止动态和计时、释放连接及会话。"""
+        try:
+            # Stop new requests synchronously. If a pipe operation is in flight,
+            # queue the blocking part before yielding and keep it on cancellation.
+            if not self._session.forget(wait=False):
+                cleanup = asyncio.get_running_loop().run_in_executor(None, self._session.forget)
+                await asyncio.shield(cleanup)
+        finally:
+            await self.app.__aexit__()
 
     async def __aexit__(self, *args: object) -> None:
         await self.aclose()

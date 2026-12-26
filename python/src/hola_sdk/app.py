@@ -9,7 +9,7 @@ from ._chat import AsyncChats, AsyncUsers, Chats, Users
 from ._commerce import AsyncPayments, AsyncWallet, Payments, Wallet
 from ._farm import AsyncFarm, Farm
 from ._operations import AsyncNotifications, Notifications
-from ._transport import HolaOAuthError as _OAuthError
+from ._transport import HolaPlatformError as _PlatformError
 from ._workflows import _run
 from .async_client import AsyncHolaClient
 from .client import HolaClient
@@ -24,19 +24,14 @@ class HolaIdentity:
 
 
 def _me(client: HolaClient) -> HolaIdentity:
-    if client._oauth is None:
+    if client._session is None:
         raise ValueError("请使用应用授权登录，个人令牌可以调用 app.api.profile.get()")
-    identity = client._request("GET", "/oauth/me")
+    identity = client._request("GET", "/api/platform/me")
     name = identity.get("name")
-    if identity.get("id") != client._oauth.user_id or not isinstance(name, str) or not name.strip():
-        raise _OAuthError("invalid_response", "身份与授权账号不符或响应不完整")
-    return HolaIdentity(client._oauth.user_id, name)
-
-
-def _revoke(client: HolaClient) -> None:
-    if client._oauth is None:
-        raise ValueError("仅可撤销当前应用授权，个人令牌请在开发者中心管理")
-    client._oauth.revoke()
+    if identity.get("id") != client._session.user_id or not isinstance(name, str) or not name.strip():
+        raise _PlatformError("invalid_response", "身份与授权账号不符或响应不完整")
+    client._session.name = name
+    return HolaIdentity(client._session.user_id, name)
 
 
 class HolaApp:
@@ -58,10 +53,6 @@ class HolaApp:
     def me(self) -> HolaIdentity:
         """读取当前应用获准访问的账号标识和名称。"""
         return _me(self.api)
-
-    def revoke(self) -> None:
-        """撤销当前应用授权。退出 with 不会自动撤销。"""
-        _revoke(self.api)
 
     def __enter__(self) -> Self:
         self.api.__enter__()
@@ -91,10 +82,6 @@ class AsyncHolaApp:
     async def me(self) -> HolaIdentity:
         """读取当前应用获准访问的账号标识和名称。"""
         return await _run(_me, self.api._client)
-
-    async def revoke(self) -> None:
-        """撤销当前应用授权。退出 async with 不会自动撤销。"""
-        await _run(_revoke, self.api._client)
 
     async def __aenter__(self) -> Self:
         await self.api.__aenter__()

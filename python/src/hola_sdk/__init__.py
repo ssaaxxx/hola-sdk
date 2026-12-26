@@ -1,10 +1,9 @@
 """Hola 个人 API 令牌与应用授权客户端。"""
 
-from ._transport import HolaApiError, HolaCancelledError, HolaError, HolaOAuthError, HolaTransportError
+from ._transport import HolaApiError, HolaCancelledError, HolaError, HolaPlatformError, HolaTransportError
 from .client import API_VERSION, HolaClient
 from .async_client import AsyncHolaClient
 from .app import AsyncHolaApp, HolaApp, HolaIdentity
-from ._oauth import AsyncHolaOAuth, HolaOAuth
 from ._platform import AsyncHolaPlatform, HolaPlatform, HolaPlayStats
 from ._platform_store import StoreProduct, StorePurchase, StoreReceipt
 from ._platform_data import (
@@ -22,7 +21,7 @@ from ._operations import AsyncNotification, Notification
 
 __all__ = [
     "HolaApp", "AsyncHolaApp", "User", "AsyncUser", "DailyTotals",
-    "HolaOAuth", "AsyncHolaOAuth", "HolaOAuthError", "HolaIdentity",
+    "HolaPlatformError", "HolaIdentity",
     "HolaPlatform", "AsyncHolaPlatform", "HolaPlayStats",
     "StoreProduct", "StorePurchase", "StoreReceipt",
     "Achievement", "AchievementReceipt", "CloudSave", "CloudSlot", "CloudReceipt",

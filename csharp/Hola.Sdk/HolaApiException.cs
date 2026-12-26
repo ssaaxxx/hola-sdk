@@ -74,6 +74,8 @@ public sealed class HolaApiException : Exception
                 using var json = JsonDocument.Parse(bytes.AsMemory(0, length));
                 if (json.RootElement.ValueKind == JsonValueKind.Object)
                 {
+                    // A delegated error code can determine whether a cloud slot is considered empty.
+                    if (delegated && !PlatformSession.UniqueFields(json.RootElement)) return Fallback();
                     string? Field(string name) => json.RootElement.TryGetProperty(name, out var item)
                         && item.ValueKind == JsonValueKind.String
                         ? item.GetString()?.Replace(token, "[redacted]", StringComparison.Ordinal) : null;

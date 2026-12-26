@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hola-sdk"
-version = "1.4.0"
-description = "Hola API client with personal token and OAuth support"
+version = "2.0.1"
+description = "Hola API client with personal token and Hola Chat desktop sessions"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
