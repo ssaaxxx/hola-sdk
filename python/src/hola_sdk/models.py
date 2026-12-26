@@ -2,7 +2,7 @@
 
 from typing import Literal, NotRequired, TypedDict
 
-FarmAction = Literal['Open', 'BuySeeds', 'Plant', 'Water', 'Harvest', 'Remove', 'Sell', 'Expand', 'UpgradeSoil', 'AdoptDog', 'UpgradeDog', 'FeedDog', 'Steal', 'EndProtection', 'Follow', 'Unfollow', 'PrepareOrders', 'AcceptOrder', 'ReplaceOrder', 'AbandonOrder', 'DeliverOrder', 'UnlockBreeding', 'StartBreeding', 'CollectBreeding']
+FarmAction = Literal['Open', 'BuySeeds', 'Plant', 'Water', 'Harvest', 'Remove', 'Sell', 'Expand', 'UpgradeSoil', 'AdoptDog', 'UpgradeDog', 'FeedDog', 'Steal', 'EndProtection', 'Follow', 'Unfollow', 'PrepareOrders', 'AcceptOrder', 'ReplaceOrder', 'AbandonOrder', 'DeliverOrder', 'UnlockBreeding', 'StartBreeding', 'CollectBreeding', 'SaveLayout']
 
 FishingAction = Literal['Begin', 'Throw', 'Finish', 'Cancel', 'Sell', 'Lock', 'UpgradeRod']
 
@@ -401,6 +401,26 @@ FarmSnapshotBreedingRoom = TypedDict("FarmSnapshotBreedingRoom", {
     "job": FarmSnapshotBreedingRoomJob | None,
 })
 
+FarmSnapshotLayoutDecorationsItem = TypedDict("FarmSnapshotLayoutDecorationsItem", {
+    "code": str,
+    "cell": str | int,
+})
+
+FarmSnapshotLayoutCatalogItem = TypedDict("FarmSnapshotLayoutCatalogItem", {
+    "code": str,
+    "name": str,
+    "price": str | int,
+    "owned": bool,
+})
+
+FarmSnapshotLayout = TypedDict("FarmSnapshotLayout", {
+    "revision": str | None,
+    "plotCells": list[str | int],
+    "decorations": list[FarmSnapshotLayoutDecorationsItem],
+    "nextCell": str | int | None,
+    "catalog": list[FarmSnapshotLayoutCatalogItem] | None,
+})
+
 FarmSnapshot = TypedDict("FarmSnapshot", {
     "serverUtc": str,
     "version": str | int,
@@ -425,6 +445,7 @@ FarmSnapshot = TypedDict("FarmSnapshot", {
     "produce": list[FarmSnapshotProduceItem],
     "goldens": list[FarmSnapshotGoldensItem],
     "breedingRoom": NotRequired[FarmSnapshotBreedingRoom | None],
+    "layout": NotRequired[FarmSnapshotLayout | None],
 })
 
 FarmAtlasViewEntriesItem = TypedDict("FarmAtlasViewEntriesItem", {
@@ -450,6 +471,18 @@ FarmCommandExpectedSale = TypedDict("FarmCommandExpectedSale", {
     "amount": str | int,
 })
 
+FarmCommandLayoutPurchasesItem = TypedDict("FarmCommandLayoutPurchasesItem", {
+    "code": str,
+    "price": str | int,
+})
+
+FarmCommandLayout = TypedDict("FarmCommandLayout", {
+    "revision": str,
+    "plotCells": list[str | int],
+    "decorations": list[FarmSnapshotLayoutDecorationsItem],
+    "purchases": list[FarmCommandLayoutPurchasesItem],
+})
+
 FarmCommand = TypedDict("FarmCommand", {
     "operationId": str,
     "version": NotRequired[str | int],
@@ -466,6 +499,7 @@ FarmCommand = TypedDict("FarmCommand", {
     "slots": NotRequired[list[str | int]],
     "itemIds": NotRequired[list[str]],
     "quantity": NotRequired[str | int],
+    "layout": NotRequired[FarmCommandLayout | None],
 })
 
 FarmResultBadge = TypedDict("FarmResultBadge", {
@@ -552,6 +586,13 @@ FarmResultOrderReceipt = TypedDict("FarmResultOrderReceipt", {
     "rewardCrops": NotRequired[list[FarmResultOrderReceiptRewardCropsItem]],
 })
 
+FarmResultLayoutReceipt = TypedDict("FarmResultLayoutReceipt", {
+    "operationId": str,
+    "revision": str,
+    "purchases": list[FarmCommandLayoutPurchasesItem],
+    "cost": str | int,
+})
+
 FarmResult = TypedDict("FarmResult", {
     "succeeded": bool,
     "message": str,
@@ -567,6 +608,8 @@ FarmResult = TypedDict("FarmResult", {
     "saleAmount": NotRequired[str | int | None],
     "orderReceipt": NotRequired[FarmResultOrderReceipt | None],
     "replacementOrderId": NotRequired[str | None],
+    "layoutReceipt": NotRequired[FarmResultLayoutReceipt | None],
+    "retryable": NotRequired[bool],
 })
 
 FarmInventoryPageSeedsItem = TypedDict("FarmInventoryPageSeedsItem", {
