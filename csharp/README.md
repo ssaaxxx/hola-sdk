@@ -29,7 +29,7 @@ Windows 桌面应用使用 `HolaPlatform` 登录、存档、分享和请求内�
 从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载对应版本的 NuGet 包，保存到应用项目旁的 `packages/` 目录。在应用项目目录中运行以下命令，项目名和版本号请换成实际值。
 
 ```sh
-dotnet add MyApp.csproj package Hola.Sdk --version 2.3.0 --source ../packages
+dotnet add MyApp.csproj package Hola.Sdk --version 2.3.1 --source ../packages
 ```
 
 也可改用[稳定版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，解压后将 `hola-sdk-release/` 与应用项目目录并列，添加项目引用。
