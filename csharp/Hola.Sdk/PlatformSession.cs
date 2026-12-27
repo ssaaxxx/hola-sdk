@@ -21,6 +21,7 @@ public sealed class HolaPlatformException : Exception
         ShareUnknown => "share_outcome_unknown 无法确认分享结果，消息可能已送达。请先核对聊天记录，不要自动重发。",
         StoreUnknown => "store_outcome_unknown 内购结果未确认，请按原购买操作编号查单，不要自动重发。",
         "store_conflict" => "store_conflict 请核对原订单和最新商品信息。",
+        "dlc_unavailable" => "dlc_unavailable 暂时无法核对 DLC，请稍后重试。",
         "store_unavailable" => "store_unavailable 暂时无法使用此应用的内购服务。",
         _ => $"Hola Platform: {code}"
     }) =>

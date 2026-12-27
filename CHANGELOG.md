@@ -1,5 +1,10 @@
 # Hola SDK 变更记录
 
+## 2.4.0
+
+- Python、异步 Python 与 C# 增加 DLC 查询。可一次列出当前应用的扩展内容，或按编号核对拥有状态、当前可用性和已安装资源包目录。需要支持 DLC 的站点和 Windows 版 Hola Chat 0.4.40 或更高版本。旧版桌面上查询 DLC 会收到 `unsupported_version`，其他调用不受影响。
+- Python 和 C# 同步 2026-12-28 站点接口契约日期。商店探索、应用评测和愿望单由应用中心提供，应用无需新增权限或修改现有调用。
+
 ## 2.3.1
 
 - Python 共享空间收到损坏的 gzip 响应时，统一抛出 `HolaTransportError`，类别为 `invalid_response`。异常保留站点返回的脱敏请求编号，写入时还会保留原操作编号，方便核对结果。

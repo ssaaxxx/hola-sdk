@@ -28,10 +28,10 @@
 
 ## 安装与首次调用
 
-从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 2.3.1 时执行
+从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 2.4.0 时执行
 
 ```sh
-python -m pip install ./hola_sdk-2.3.1-py3-none-any.whl
+python -m pip install ./hola_sdk-2.4.0-py3-none-any.whl
 ```
 
 也可解压[最新正式版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，进入 `hola-sdk-release/python/`。使用主分支源码时进入 `hola-sdk-main/python/`。使用独立 Python 包时进入解压目录。在包含 `pyproject.toml` 的目录执行以下命令。
@@ -168,6 +168,28 @@ with HolaPlatform.connect() as platform:
 用户主动点击分享时调用 `platform.share.app()`、`platform.share.invite("一起旅行吧")` 或 `platform.share.result("今天走了 42 公里")`。内容为不含链接的单行文字，最多 120 个 Unicode 标量，只有分享应用可省略。用户在 Hola Chat 内选择会话并确认，取消返回 `False`。
 
 若 `HolaPlatformError.code` 为 `share_outcome_unknown`，分享结果尚未确认。发出请求后断线、超时或收到损坏的回执也会触发此错误。消息可能已送达，请让用户先核对聊天记录，不要自动重发。取消异步等待也无法撤回已发送的消息。
+
+### 应用扩展内容 DLC
+
+SDK 2.4.0 起，使用支持 DLC 的站点和 Windows 版 Hola Chat 0.4.40 或更高版本。请将示例中的 `atlas` 和 `island` 换成自己的 DLC 编号。编号以小写英文字母开头，限 1 到 40 位小写字母、数字、下划线或连字符。玩家在应用中心领取、购买及管理安装。
+
+```py
+from hola_sdk import HolaPlatform
+
+with HolaPlatform.connect() as platform:
+    for item in platform.dlc.list():
+        print(item.id, item.name, item.owned, item.installed)
+    if platform.dlc.is_installed("atlas"):
+        print("已解锁星图")
+    if platform.dlc.is_owned("island"):
+        folder = platform.dlc.get_install_path("island")
+        if folder is None:
+            print("请在应用中心检查海岛资源包与本体版本")
+```
+
+使用 `AsyncHolaPlatform` 时，对以上四个方法分别使用 `await`。列表返回 `DlcItem`，包含未拥有的条目。已拥有只代表当前账号持有权益，载入时还要核对可用状态。解锁型 `unlock` 在已拥有且兼容时即可使用，无需下载。资源包 `resource` 还需安装并通过校验。未知编号的拥有和可用状态均为 `False`。仅检测为可用的独立资源包才会返回绝对目录，其他情况返回 `None`。
+
+请按需查询，更新后重新获取目录。启动环境的 `HOLA_DLC_API` 仅用于判断客户端兼容性。旧客户端会收到 `unsupported_version`，暂时无法核对时会收到 `dlc_unavailable`。查询失败请保留此前的完整记录，稍后重试。不要根据缺失响应删除用户数据，或将客户端上传的状态用作服务器发放权益的凭证。
 
 ### 应用内购买
 

@@ -18,6 +18,7 @@ from ._session import _Session, _credentials, _valid_id
 from ._platform_data import (
     _Friends, _AsyncFriends, _Achievements, _AsyncAchievements, _AsyncCloud, _AsyncLeaderboards, _Cloud, _Leaderboards,
 )
+from ._platform_dlc import _AsyncDlc, _Dlc
 from ._platform_store import _AsyncStore, _Store, _STORE_ERRORS
 from ._transport import HolaPlatformError, _Transport, _json_object, _remaining, _site, _validate_options
 from ._shared import _Shared, _AsyncShared
@@ -199,7 +200,7 @@ class _Pipe:
             raw = self._read(length, deadline)
             yield _response(raw, kind)
         except (OSError, HolaPlatformError) as error:
-            if isinstance(error, HolaPlatformError) and error.code in {"store_conflict", "store_unavailable"}:
+            if isinstance(error, HolaPlatformError) and error.code in {"store_conflict", "store_unavailable", "dlc_unavailable"}:
                 raise
             self._release()
             if sharing and (isinstance(error, OSError) or error.code in ("timeout", "desktop_disconnected", "invalid_response")):
@@ -225,6 +226,8 @@ def _response(raw: bytes, kind: str) -> dict:
         error = result["error"]
         if len(result) == 2 and kind == "share" and error == "share_outcome_unknown":
             raise _unknown_share()
+        if len(result) == 2 and kind in ("dlc_list", "dlc_get") and error == "dlc_unavailable":
+            raise HolaPlatformError(error, "暂时无法核对 DLC，请稍后重试")
         if len(result) == 2 and kind.startswith("store_") and isinstance(error, str) and error in _STORE_ERRORS:
             raise HolaPlatformError(error, _STORE_ERRORS[error])
         if len(result) != 2 or not isinstance(error, str) or error not in _ERRORS:
@@ -239,8 +242,8 @@ def _response(raw: bytes, kind: str) -> dict:
     elif kind == "share":
         if len(result) != 2 or type(result.get("shared")) is not bool:
             raise _invalid()
-    elif kind.startswith("store_"):
-        # Store-specific validation also matches the requested quote or order.
+    elif kind.startswith("store_") or kind in ("dlc_list", "dlc_get"):
+        # Each command verifies its response against the request under the pipe lock.
         return result
     else:
         elapsed, total = result.get("elapsedSeconds"), result.get("totalSeconds")
@@ -433,6 +436,7 @@ class HolaPlatform:
         self.share = _Share(pipe)
         self.friends = _Friends(app.api, pipe, self.user.id)
         self.store = _Store(pipe)
+        self.dlc = _Dlc(pipe)
         self.cloud = _Cloud(app.api)
         self.shared = _Shared(app.api)
         self.achievements = _Achievements(app.api)
@@ -476,6 +480,7 @@ class AsyncHolaPlatform:
         self.share = _AsyncShare(_Share(pipe))
         self.friends = _AsyncFriends(_Friends(app.api._client, pipe, self.user.id))
         self.store = _AsyncStore(_Store(pipe))
+        self.dlc = _AsyncDlc(_Dlc(pipe))
         self.cloud = _AsyncCloud(_Cloud(app.api._client))
         self.shared = _AsyncShared(_Shared(app.api._client))
         self.achievements = _AsyncAchievements(_Achievements(app.api._client))
