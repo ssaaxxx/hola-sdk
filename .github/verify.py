@@ -93,6 +93,12 @@ _ = (System.Func<Hola.Sdk.HolaPlatform, System.Threading.Tasks.Task>)(async plat
         _ = await platform.Friends.IsFriendAsync(friend.Id);
         _ = await platform.Friends.OpenProfileAsync(friend.Id);
     }
+    foreach (Hola.Sdk.DlcItem dlc in await platform.Dlc.ListAsync())
+    {
+        _ = await platform.Dlc.IsOwnedAsync(dlc.Id);
+        _ = await platform.Dlc.IsInstalledAsync(dlc.Id);
+        _ = await platform.Dlc.GetInstallPathAsync(dlc.Id);
+    }
     var save = await platform.Cloud.LoadAsync("main");
     await platform.Cloud.SaveAsync("main", new byte[] { 1 }, expectedVersion: save?.Version ?? "");
     await platform.Achievements.ReportAsync("travel", 3, 5);
@@ -131,7 +137,7 @@ System.Console.WriteLine(Hola.Sdk.HolaClient.ApiVersion);
         url = f"http://127.0.0.1:{server.server_port}/site"
         try:
             run(*PY, "-c", """
-import asyncio, contextlib, sys, pathlib
+import asyncio, contextlib, os, sys, pathlib
 from types import SimpleNamespace
 sys.path.insert(0, sys.argv[1])
 import hola_sdk
@@ -147,12 +153,20 @@ assert hola_sdk.StoreProduct and hola_sdk.StorePurchase and hola_sdk.StoreReceip
 assert hola_sdk.ScoreReceipt("2" * 32, "distance", 42, 42, "2026-06", 42).best_score == 42
 session = SimpleNamespace(user_id="viewer", name="Alex")
 peer = hola_sdk.AppFriend("peer", "Sam", "tree", True)
+os.environ["HOLA_DLC_API"] = "1"
+island = dict(id="island", name="Island", kind="unlock", owned=True, installed=True, installPath=None)
 class PlatformFixture:
     def request(self, command, **kwargs):
         assert command == "friend_profile" and kwargs["userId"] == peer.id
         return {"v": 2, "opened": True}
 
     def exchange(self, command, **kwargs):
+        if command == "dlc_list":
+            assert kwargs["after"] is None
+            return contextlib.nullcontext({"v": 2, "items": [island], "next": None})
+        if command == "dlc_get":
+            assert kwargs["id"] == "island"
+            return contextlib.nullcontext({"v": 2, "item": island})
         assert command == "store_get" and kwargs["sku"] == "star_train"
         return contextlib.nullcontext({"v": 2, "product": {"sku": "star_train", "name": "Theme",
                                        "kind": "permanent", "price": 30, "revision": "1" * 32}})
@@ -165,6 +179,9 @@ with hola_sdk.HolaApp(sys.argv[2], "fixture") as app:
     assert platform.friends.get(peer.id) == peer
     assert platform.friends.is_friend(peer.id) and platform.friends.open_profile(peer.id)
     store = platform.store
+    assert platform.dlc.list() == [hola_sdk.DlcItem("island", "Island", "unlock", True, True, None)]
+    assert platform.dlc.is_owned("island") and platform.dlc.is_installed("island")
+    assert platform.dlc.get_install_path("island") is None
     assert store.get("star_train").price == 30
     assert all(callable(getattr(store, name)) for name in ("purchase", "get_order", "consume", "owned"))
     assert client.conversations.get_unread_count() == 8
@@ -178,6 +195,9 @@ async def probe():
         assert await platform.friends.get(peer.id) == peer
         assert await platform.friends.is_friend(peer.id) and await platform.friends.open_profile(peer.id)
         store = platform.store
+        assert await platform.dlc.list() == [hola_sdk.DlcItem("island", "Island", "unlock", True, True, None)]
+        assert await platform.dlc.is_owned("island") and await platform.dlc.is_installed("island")
+        assert await platform.dlc.get_install_path("island") is None
         assert (await store.get("star_train")).price == 30
         assert all(callable(getattr(store, name)) for name in ("purchase", "get_order", "consume", "owned"))
         assert await client.conversations.get_unread_count() == 8

@@ -156,7 +156,7 @@ public sealed class PlatformStore
     }
 
     private static HolaPlatformException Invalid() => new("invalid_response");
-    private static bool ValidSku(string? sku) => sku is { Length: <= 40 } && PlatformData.ValidKey(sku);
+    internal static bool ValidSku(string? sku) => sku is { Length: <= 40 } && PlatformData.ValidKey(sku);
 
     private void EnsureSession(StoreProduct product)
     {

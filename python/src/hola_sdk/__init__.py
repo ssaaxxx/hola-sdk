@@ -5,6 +5,7 @@ from .client import API_VERSION, HolaClient
 from .async_client import AsyncHolaClient
 from .app import AsyncHolaApp, HolaApp, HolaIdentity
 from ._platform import AsyncHolaPlatform, HolaPlatform, HolaPlayStats
+from ._platform_dlc import DlcItem
 from ._platform_store import StoreProduct, StorePurchase, StoreReceipt
 from ._shared import SharedEntry, SharedPage, SharedReceipt
 from ._platform_data import (
@@ -24,7 +25,7 @@ __all__ = [
     "HolaApp", "AsyncHolaApp", "User", "AsyncUser", "DailyTotals",
     "HolaPlatformError", "HolaIdentity",
     "HolaPlatform", "AsyncHolaPlatform", "HolaPlayStats",
-    "StoreProduct", "StorePurchase", "StoreReceipt",
+    "DlcItem", "StoreProduct", "StorePurchase", "StoreReceipt",
     "Achievement", "AchievementReceipt", "CloudSave", "CloudSlot", "CloudReceipt",
     "SharedEntry", "SharedPage", "SharedReceipt",
     "AppFriend", "FriendPage", "Leaderboard", "AppLeaderboardEntry", "ScoreReceipt",

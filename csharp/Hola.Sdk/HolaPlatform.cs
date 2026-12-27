@@ -28,6 +28,8 @@ public sealed class HolaPlatform : IDisposable
     public PlatformShare Share { get; }
     /// <summary>通过 Hola Chat 逐笔确认购买，查看或恢复本应用的订单。</summary>
     public PlatformStore Store { get; }
+    /// <summary>读取本应用的 DLC 权益和安装状态。</summary>
+    public PlatformDlc Dlc { get; }
     /// <summary>当前账号在本应用的云存档。需 cloud.save。</summary>
     public PlatformCloud Cloud { get; }
     /// <summary>按应用隔离的共享空间。</summary>
@@ -54,6 +56,7 @@ public sealed class HolaPlatform : IDisposable
         Stats = new(pipe);
         Share = new(pipe);
         Store = new(pipe);
+        Dlc = new(pipe);
         Cloud = new(app.Api);
         Shared = new(app.Api);
         Achievements = new(app.Api);
@@ -263,6 +266,9 @@ internal sealed class PlatformPipe(string name) : IDisposable
             ConsentSeconds, ct);
     }
 
+    internal Task<T> DlcAsync<T>(string type, Action<Utf8JsonWriter> payload, Func<JsonElement, T> parse,
+        CancellationToken ct) => RequestAsync(type, payload, parse, ActivationSeconds, ct);
+
     internal Task<T> StoreAsync<T>(string type, Action<Utf8JsonWriter> payload, Func<JsonElement, T> parse,
         CancellationToken ct) => RequestAsync(type, payload, parse,
             type == "store_purchase" ? ConsentSeconds : ActivationSeconds, ct);
@@ -309,6 +315,8 @@ internal sealed class PlatformPipe(string name) : IDisposable
                 throw new HolaPlatformException("invalid_response");
             if (!root.TryGetProperty("error", out var error)) return parse(root);
             var value = error.GetString();
+            if (type is "dlc_get" or "dlc_list" && value == "dlc_unavailable" && root.EnumerateObject().Count() == 2)
+                throw new HolaPlatformException(value);
             if (type.StartsWith("store_", StringComparison.Ordinal) && root.EnumerateObject().Count() == 2 &&
                 value is "store_unavailable" or "store_conflict" or HolaPlatformException.StoreUnknown)
                 throw new HolaPlatformException(value);
@@ -320,7 +328,7 @@ internal sealed class PlatformPipe(string name) : IDisposable
                 throw new HolaPlatformException(value);
             throw new HolaPlatformException("invalid_response");
         }
-        catch (HolaPlatformException error) when (error.Code is "store_conflict" or "store_unavailable")
+        catch (HolaPlatformException error) when (error.Code is "store_conflict" or "store_unavailable" or "dlc_unavailable")
         {
             // A complete business rejection leaves the frame boundary intact.
             throw;

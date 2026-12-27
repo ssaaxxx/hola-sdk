@@ -28,6 +28,8 @@ Python 与 C# 均支持个人令牌和桌面应用授权。为其他用户开发
 
 基础登录自动完成，若用户曾撤销授权，再次启动需重新确认。基础资料 `profile` 只有账号标识和名称，不能查询钱包余额。应用可分别声明支持云存档 `cloud.save`、成就 `achievements` 和排行榜 `leaderboards`，无需用户逐项开启。好友互动 `friends` 需在开发者中心声明，首次授权由玩家确认。成绩和已达成的成就公开，动态默认关闭，分享和购买逐次确认。进度也可由应用自行保存在本机或自己的服务器上。
 
+从 SDK 2.4.0 起，可以在支持 DLC 的站点和 Windows 版 Hola Chat 0.4.40 或更高版本中，查询当前应用的 DLC 权益、可用状态与资源目录。玩家在应用中心领取或购买并管理安装。载入内容前请检查可用状态，已拥有的 DLC 仍可能需要下载或升级本体。查看 [Python 示例](python/README.md#应用扩展内容-dlc)和 [C# 示例](csharp/README.md#应用扩展内容-dlc)。
+
 从 SDK 2.3.0 起，共享空间支持私密、同玩好友和本应用公开三种可见范围。需要支持共享空间的站点和 Windows 版 Hola Chat。应用声明 `shared` 并由玩家确认，好友互动另需 `friends`，公开分享另需 `shared.public`。可通过 [Python](python/README.md#共享空间) 和 [C#](csharp/README.md#共享空间) 的场景查询、条目、抽样和反馈接口实现异步互动。
 
 请按站点、应用编号和账号标识区分本机数据，名称只用于展示。会话凭据仅在 SDK 内存中使用，不可转交应用服务器。请勿记录凭据或登录票据。
@@ -52,6 +54,10 @@ Python 与 C# 均支持个人令牌和桌面应用授权。为其他用户开发
 | 打开好友主页 | `platform.friends.open_profile(user_id)` | `await platform.Friends.OpenProfileAsync(userId)` |
 | 查看好友榜 | `platform.leaderboards.get("distance", audience="friends")` | `await platform.Leaderboards.GetAsync("distance", audience: "friends")` |
 | 邀请好友 | `platform.share.invite("一起旅行吧")` | `await platform.Share.InviteAsync("一起旅行吧")` |
+| 列出 DLC | `platform.dlc.list()` | `await platform.Dlc.ListAsync()` |
+| 检查是否拥有 | `platform.dlc.is_owned("island")` | `await platform.Dlc.IsOwnedAsync("island")` |
+| 检查能否使用 | `platform.dlc.is_installed("island")` | `await platform.Dlc.IsInstalledAsync("island")` |
+| 获取资源包目录 | `platform.dlc.get_install_path("island")` | `await platform.Dlc.GetInstallPathAsync("island")` |
 | 获取内购商品 | `product = platform.store.get("star_train")` | `var product = await platform.Store.GetAsync("star_train");` |
 | 请求用户确认购买 | `platform.store.purchase(product, operation_id=op)` | `await platform.Store.PurchaseAsync(product, operationId: op)` |
 | 按原购买编号查单 | `platform.store.get_order(op)` | `await platform.Store.GetOrderAsync(op)` |

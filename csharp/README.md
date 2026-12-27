@@ -29,7 +29,7 @@ Windows 桌面应用使用 `HolaPlatform` 登录、存档、分享和请求内�
 从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载对应版本的 NuGet 包，保存到应用项目旁的 `packages/` 目录。在应用项目目录中运行以下命令，项目名和版本号请换成实际值。
 
 ```sh
-dotnet add MyApp.csproj package Hola.Sdk --version 2.3.1 --source ../packages
+dotnet add MyApp.csproj package Hola.Sdk --version 2.4.0 --source ../packages
 ```
 
 也可改用[稳定版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，解压后将 `hola-sdk-release/` 与应用项目目录并列，添加项目引用。
@@ -156,6 +156,31 @@ foreach (var entry in friends.Entries)
 用户主动点击分享时调用 `await platform.Share.AppAsync()`、`await platform.Share.InviteAsync("一起旅行吧")` 或 `await platform.Share.ResultAsync("今天走了 42 公里")`。内容为不含链接的单行文字，最多 120 个 Unicode 标量，只有分享应用可省略。用户在 Hola Chat 内选择会话并确认，取消返回 `false`。
 
 若 `HolaPlatformException.Code` 为 `share_outcome_unknown`，分享结果尚未确认。发出请求后断线、超时或收到损坏的回执也会触发此错误。消息可能已送达，请让用户先核对聊天记录，不要自动重发。调用方用 `CancellationToken` 取消等待也无法撤回已发送的消息。
+
+### 应用扩展内容 DLC
+
+SDK 2.4.0 起，使用支持 DLC 的站点和 Windows 版 Hola Chat 0.4.40 或更高版本。请将示例中的 `atlas` 和 `island` 换成自己的 DLC 编号。编号以小写英文字母开头，限 1 到 40 位小写字母、数字、下划线或连字符。玩家在应用中心领取、购买及管理安装。
+
+```cs
+using System;
+using Hola.Sdk;
+
+using var platform = await HolaPlatform.ConnectAsync();
+foreach (var item in await platform.Dlc.ListAsync())
+    Console.WriteLine($"{item.Id} {item.Name} {item.Owned} {item.Installed}");
+if (await platform.Dlc.IsInstalledAsync("atlas"))
+    Console.WriteLine("已解锁星图");
+if (await platform.Dlc.IsOwnedAsync("island"))
+{
+    var folder = await platform.Dlc.GetInstallPathAsync("island");
+    if (folder is null)
+        Console.WriteLine("请在应用中心检查海岛资源包与本体版本");
+}
+```
+
+以上四个方法均可传入 `CancellationToken`。列表返回 `DlcItem`，包含未拥有的条目。已拥有只代表当前账号持有权益，载入时还要核对可用状态。解锁型 `unlock` 在已拥有且兼容时即可使用，无需下载。资源包 `resource` 还需安装并通过校验。未知编号的拥有和可用状态均为 `false`。仅检测为可用的独立资源包才会返回绝对目录，其他情况返回 `null`。
+
+请按需查询，更新后重新获取目录。启动环境的 `HOLA_DLC_API` 仅用于判断客户端兼容性。旧客户端会收到 `unsupported_version`，暂时无法核对时会收到 `dlc_unavailable`。查询失败请保留此前的完整记录，稍后重试。不要根据缺失响应删除用户数据，或将客户端上传的状态用作服务器发放权益的凭证。
 
 ### 应用内购买
 
