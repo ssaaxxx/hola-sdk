@@ -30,6 +30,8 @@ public sealed class HolaPlatform : IDisposable
     public PlatformStore Store { get; }
     /// <summary>当前账号在本应用的云存档。需 cloud.save。</summary>
     public PlatformCloud Cloud { get; }
+    /// <summary>按应用隔离的共享空间。</summary>
+    public PlatformShared Shared { get; }
     /// <summary>上报或读取成就进度。需 achievements。</summary>
     public PlatformAchievements Achievements { get; }
     /// <summary>提交分数和查询榜单。需 leaderboards。</summary>
@@ -53,6 +55,7 @@ public sealed class HolaPlatform : IDisposable
         Share = new(pipe);
         Store = new(pipe);
         Cloud = new(app.Api);
+        Shared = new(app.Api);
         Achievements = new(app.Api);
         Leaderboards = new(app.Api);
         Friends = new(app.Api, pipe, session.User.Id);

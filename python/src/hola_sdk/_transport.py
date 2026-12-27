@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gzip
+import io
 import http.client
 import ipaddress
 import json
@@ -285,6 +287,9 @@ class _Transport:
         if query and (encoded := _query(query)):
             target += "?" + encoded
         headers = {"Accept": accept}
+        shared = self._session is not None and path.startswith("/api/platform/shared/")
+        if shared:
+            headers["Accept-Encoding"] = "gzip"
         data: Any = None
         if content_type is not None:
             headers["Content-Type"] = content_type
@@ -296,7 +301,7 @@ class _Transport:
             elif content_type == "application/json":
                 if not isinstance(body, dict):
                     raise TypeError("JSON 请求正文必须是字典")
-                data = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                data = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":") if shared else None).encode("utf-8")
             elif isinstance(body, bytes):
                 data = body
             else:
@@ -358,13 +363,18 @@ class _Transport:
                 reusable = not response.will_close
                 if accept != "application/json":
                     return result
+                if headers.get("Accept-Encoding") == "gzip" and response.getheader("Content-Encoding") == "gzip":
+                    with gzip.GzipFile(fileobj=io.BytesIO(result)) as stream:
+                        result = stream.read(300 * 1024 + 1)
+                    if len(result) > 300 * 1024:
+                        raise HolaTransportError("共享内容超过限制", request_id=request_id)
                 parsed = json.loads(result, object_pairs_hook=_json_object if self._session else None)
                 if not isinstance(parsed, list if array else dict):
                     raise HolaTransportError("JSON 响应的结构不符合 API 契约", request_id=request_id)
                 return parsed
         except (ConnectionError, TimeoutError, socket.gaierror, http.client.IncompleteRead):
             category = "network"
-        except (OSError, http.client.HTTPException, ValueError, RecursionError):
+        except (OSError, EOFError, http.client.HTTPException, ValueError, RecursionError):
             # Do not retain a malformed response or network exception containing the token.
             category = "invalid_response"
         finally:

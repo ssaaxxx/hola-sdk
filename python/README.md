@@ -28,10 +28,10 @@
 
 ## 安装与首次调用
 
-从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 2.2.0 时执行
+从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 2.3.0 时执行
 
 ```sh
-python -m pip install ./hola_sdk-2.2.0-py3-none-any.whl
+python -m pip install ./hola_sdk-2.3.0-py3-none-any.whl
 ```
 
 也可解压[最新正式版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，进入 `hola-sdk-release/python/`。使用主分支源码时进入 `hola-sdk-main/python/`。使用独立 Python 包时进入解压目录。在包含 `pyproject.toml` 的目录执行以下命令。
@@ -108,6 +108,36 @@ with HolaPlatform.connect() as app:
 4. 仅当核验成功、返回的 `clientId` 一致且 `userId` 有效时，原子核销本次挑战，再为该用户创建会话。核验失败、超时、挑战已消耗或信息不符时拒绝登录，重试使用新挑战。
 
 票据仅用于登录。客户端上报的账号标识和本机购买回执都不能作为应用服务器的发货凭证。
+
+#### 共享空间
+
+在开发者中心声明 `shared` 并由玩家授权。默认 `private` 仅本人可见。`friends` 需要双方都开通共享空间和好友互动，`public` 需要双方都开通 `shared.public`，仅向本应用中符合条件的玩家展示内容和作者昵称。公开前应让玩家明确选择。拉黑、隐藏、撤销授权会影响可见性。撤销后已分享内容转为私密，已下载的副本无法远程收回。
+
+集合、场景和键长度 1 至 48，以小写字母开头，只用小写字母、数字、连字符和下划线。每个应用的每位玩家可保存 100 条限时内容（1 至 30 天，默认 7 天，每条 8 KiB）及 8 条长期内容（0 天，每条 256 KiB）。大小按紧凑 JSON 对象的 UTF-8 字节计算。只共享游戏数据，避免个人资料、凭据、音视频与二进制文件。始终验证字段范围，不能依赖共享内容判定奖励。
+
+以下示例在玩家主动选择向好友放置路标后执行。异步版本用 `await` 调用同名方法。
+
+```py
+from uuid import uuid4
+from hola_sdk import HolaPlatform
+
+with HolaPlatform.connect() as platform:
+    op = uuid4().hex
+    saved = platform.shared.save("signs", "forest", "gate", {"x": 8, "y": 3},
+                                 visibility="friends", operation_id=op)
+    page = platform.shared.list("signs", "forest")
+    for sign in page.items:
+        print(sign.name, sign.likes, sign.data)
+    # 打开时再取完整内容，点赞前确认玩家意图
+    # sign = platform.shared.get(item_id)
+    # platform.shared.like(sign.id, sign.version, liked=True)
+```
+
+`mine()` 列出本人内容，`feedback()` 只列获赞条目，`sample("signs", "forest")` 用于随机发现。列表中 `data` 可以为 `None`。把 `page.next` 传给 `after`，参考 `page.refresh_after` 秒刷新。更新时传 `expected_version=saved.version`，撤回用 `delete(saved.id, saved.version)`。取消点赞传 `liked=False`。
+
+同一集合、场景和键只对应本人一条记录。空版本只创建，覆盖需传上次版本。写入前生成并保存非全零的 32 位小写十六进制操作编号。超时或回执不完整时保留原请求，同号同参重试。409 时核对原操作、条目版本及配额，确认新操作后再换编号。
+
+场景可选 `friends`、`public` 或 `all`。每页至多 20 条及 16 KiB，按创建时间从新到旧，使用返回的下一页位置继续。抽样每五分钟轮换，不翻页。详情不可见时返回 404。进入场景再读取，刷新至少间隔一分钟，429 按 `Retry-After` 等待。SDK 只在当前会话中保留少量正文，重新验证权限后才复用，没有自动轮询。请用新页面的可见条目更新当前展示，单页缺项不能推断其他页的条目已删除。
 
 #### 云存档、成就和排行榜
 

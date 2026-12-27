@@ -49,6 +49,12 @@ internal sealed record ScoreWrite(string OperationId, int Score);
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(TicketRequest))]
 [JsonSerializable(typeof(FriendPage))]
+[JsonSerializable(typeof(SharedQuery))]
+[JsonSerializable(typeof(SharedPage))]
+[JsonSerializable(typeof(SharedSave))]
+[JsonSerializable(typeof(SharedDelete))]
+[JsonSerializable(typeof(SharedLike))]
+[JsonSerializable(typeof(SharedReceipt))]
 [JsonSerializable(typeof(CloudWrite))]
 [JsonSerializable(typeof(CloudSlot[]))]
 [JsonSerializable(typeof(CloudSave))]
@@ -84,6 +90,8 @@ internal static class PlatformData
 
     internal static string? RequiredScope(HttpMethod verb, string path)
     {
+        if (verb == HttpMethod.Post && path is "api/platform/shared/query" or "api/platform/shared/save"
+            or "api/platform/shared/delete" or "api/platform/shared/like") return "shared";
         if (verb == HttpMethod.Get && (path == PlatformFriends.Path ||
             path.StartsWith(PlatformFriends.Path + "?", StringComparison.Ordinal))) return "friends";
         if (verb == HttpMethod.Get && path == CloudPath) return "cloud.save";
