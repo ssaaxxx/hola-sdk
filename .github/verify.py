@@ -42,9 +42,12 @@ def sources(ref, dest):
 
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
+        page = b'{"items":[{"id":"peer","name":"Sam","avatar":"tree","isPlaying":true}],"next":null}'
         responses = {
             "/site/api/messaging/unread": b'{"unread":"8"}',
             "/site/api/fruit/balance": b'{"balance":42}',
+            "/site/api/platform/friends": page,
+            "/site/api/platform/friends?userId=peer": page,
         }
         if self.path not in responses or self.headers.get("Authorization") != "Bearer fixture":
             self.send_error(400)
@@ -82,6 +85,14 @@ _ = (System.Func<Hola.Sdk.HolaPlatform, System.Threading.Tasks.Task>)(async plat
     _ = platform.User.Id;
     _ = platform.User.Name;
     _ = await platform.User.GetServerTicketAsync(new string('a', 64));
+    Hola.Sdk.FriendPage friends = await platform.Friends.ListAsync(after: null);
+    foreach (Hola.Sdk.AppFriend friend in friends.Items)
+    {
+        _ = friend.IsPlaying;
+        _ = await platform.Friends.GetAsync(friend.Id);
+        _ = await platform.Friends.IsFriendAsync(friend.Id);
+        _ = await platform.Friends.OpenProfileAsync(friend.Id);
+    }
     var save = await platform.Cloud.LoadAsync("main");
     await platform.Cloud.SaveAsync("main", new byte[] { 1 }, expectedVersion: save?.Version ?? "");
     await platform.Achievements.ReportAsync("travel", 3, 5);
@@ -121,6 +132,7 @@ System.Console.WriteLine(Hola.Sdk.HolaClient.ApiVersion);
         try:
             run(*PY, "-c", """
 import asyncio, contextlib, sys, pathlib
+from types import SimpleNamespace
 sys.path.insert(0, sys.argv[1])
 import hola_sdk
 assert pathlib.Path(hola_sdk.__file__).resolve().is_relative_to(sys.argv[1])
@@ -133,7 +145,13 @@ assert hola_sdk.Achievement and hola_sdk.AchievementReceipt and hola_sdk.CloudRe
 assert hola_sdk.CloudSlot and hola_sdk.CloudSave and hola_sdk.Leaderboard and hola_sdk.AppLeaderboardEntry
 assert hola_sdk.StoreProduct and hola_sdk.StorePurchase and hola_sdk.StoreReceipt
 assert hola_sdk.ScoreReceipt("2" * 32, "distance", 42, 42, "2026-06", 42).best_score == 42
-class StoreFixture:
+session = SimpleNamespace(user_id="viewer", name="Alex")
+peer = hola_sdk.AppFriend("peer", "Sam", "tree", True)
+class PlatformFixture:
+    def request(self, command, **kwargs):
+        assert command == "friend_profile" and kwargs["userId"] == peer.id
+        return {"v": 2, "opened": True}
+
     def exchange(self, command, **kwargs):
         assert command == "store_get" and kwargs["sku"] == "star_train"
         return contextlib.nullcontext({"v": 2, "product": {"sku": "star_train", "name": "Theme",
@@ -142,7 +160,11 @@ class StoreFixture:
 with hola_sdk.HolaApp(sys.argv[2], "fixture") as app:
     client = app.api
     assert isinstance(client, hola_sdk.HolaClient)
-    store = hola_sdk.HolaPlatform(app, StoreFixture(), None).store
+    platform = hola_sdk.HolaPlatform(app, PlatformFixture(), session)
+    assert platform.friends.list() == hola_sdk.FriendPage((peer,), None)
+    assert platform.friends.get(peer.id) == peer
+    assert platform.friends.is_friend(peer.id) and platform.friends.open_profile(peer.id)
+    store = platform.store
     assert store.get("star_train").price == 30
     assert all(callable(getattr(store, name)) for name in ("purchase", "get_order", "consume", "owned"))
     assert client.conversations.get_unread_count() == 8
@@ -151,7 +173,11 @@ async def probe():
     async with hola_sdk.AsyncHolaApp(sys.argv[2], "fixture") as app:
         client = app.api
         assert isinstance(client, hola_sdk.AsyncHolaClient)
-        store = hola_sdk.AsyncHolaPlatform(app, StoreFixture(), None).store
+        platform = hola_sdk.AsyncHolaPlatform(app, PlatformFixture(), session)
+        assert await platform.friends.list() == hola_sdk.FriendPage((peer,), None)
+        assert await platform.friends.get(peer.id) == peer
+        assert await platform.friends.is_friend(peer.id) and await platform.friends.open_profile(peer.id)
+        store = platform.store
         assert (await store.get("star_train")).price == 30
         assert all(callable(getattr(store, name)) for name in ("purchase", "get_order", "consume", "owned"))
         assert await client.conversations.get_unread_count() == 8
