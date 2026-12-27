@@ -13,6 +13,7 @@ import select
 import socket
 import threading
 import time
+import zlib
 from contextlib import nullcontext
 from contextvars import ContextVar
 from email.utils import parsedate_to_datetime
@@ -364,8 +365,12 @@ class _Transport:
                 if accept != "application/json":
                     return result
                 if headers.get("Accept-Encoding") == "gzip" and response.getheader("Content-Encoding") == "gzip":
-                    with gzip.GzipFile(fileobj=io.BytesIO(result)) as stream:
-                        result = stream.read(300 * 1024 + 1)
+                    try:
+                        with gzip.GzipFile(fileobj=io.BytesIO(result)) as stream:
+                            result = stream.read(300 * 1024 + 1)
+                    except zlib.error:
+                        # Only the SDK's own decoder can classify a corrupt response.
+                        raise gzip.BadGzipFile("Invalid DEFLATE stream") from None
                     if len(result) > 300 * 1024:
                         raise HolaTransportError("共享内容超过限制", request_id=request_id)
                 parsed = json.loads(result, object_pairs_hook=_json_object if self._session else None)
