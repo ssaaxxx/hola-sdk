@@ -65,7 +65,7 @@ internal sealed class PlatformGrant
         if (clientId == "hola-train") return scope == "profile train.save";
         var scopes = scope.Split(' ');
         return scopes.Contains("profile") && scopes.Distinct().Count() == scopes.Length &&
-            scopes.All(s => s is "profile" or "cloud.save" or "achievements" or "leaderboards");
+            scopes.All(s => s is "profile" or "cloud.save" or "achievements" or "leaderboards" or "friends");
     }
 }
 
@@ -96,6 +96,7 @@ internal sealed class PlatformSession(PlatformPipe pipe, string clientId, Platfo
         var required = (verb == HttpMethod.Get && path == ProfilePath || verb == HttpMethod.Post && path == TicketPath) ? "profile"
             : clientId == "hola-train" && TrainRoute(verb, path) ? "train.save"
             : PlatformData.RequiredScope(verb, path);
+        if (clientId == "hola-train" && required == "friends") required = "train.save";
         if (required is null || !granted.Contains(required))
             throw new HolaPlatformException("insufficient_scope");
 

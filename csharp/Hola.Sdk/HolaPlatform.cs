@@ -34,6 +34,8 @@ public sealed class HolaPlatform : IDisposable
     public PlatformAchievements Achievements { get; }
     /// <summary>提交分数和查询榜单。需 leaderboards。</summary>
     public PlatformLeaderboards Leaderboards { get; }
+    /// <summary>只读同玩好友。需 friends。</summary>
+    public PlatformFriends Friends { get; }
 
     /// <summary>本次连接的站点源地址，不含末尾斜杠。</summary>
     public string BaseUrl { get; }
@@ -53,6 +55,7 @@ public sealed class HolaPlatform : IDisposable
         Cloud = new(app.Api);
         Achievements = new(app.Api);
         Leaderboards = new(app.Api);
+        Friends = new(app.Api, pipe, session.User.Id);
     }
 
     /// <summary>连接启动此应用的 Windows 版 Hola Chat，成功后开始计时。</summary>
@@ -236,6 +239,11 @@ internal sealed class PlatformPipe(string name) : IDisposable
                 throw new HolaPlatformException("invalid_response");
             return new HolaPlayStats(elapsed, total);
         }, activating ? ActivationSeconds : CommandSeconds, ct);
+
+    internal Task<bool> OpenProfileAsync(string userId, CancellationToken ct) =>
+        RequestAsync("friend_profile", writer => writer.WriteString("userId", userId),
+            root => root.EnumerateObject().Count() == 2 ? root.GetProperty("opened").GetBoolean()
+                : throw new HolaPlatformException("invalid_response"), ActivationSeconds, ct);
 
     internal Task<bool> ShareAsync(string kind, string text, CancellationToken ct)
     {

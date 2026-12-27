@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from ._platform import _Pipe
 
 
-_SCOPES = {"profile", "cloud.save", "achievements", "leaderboards"}
+_SCOPES = {"profile", "cloud.save", "achievements", "leaderboards", "friends"}
 _KEY = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 
 
@@ -30,6 +30,8 @@ def _required_scope(method: str, path: str) -> str | None:
     if method == "GET":
         if path == "/api/platform/me":
             return "profile"
+        if path == "/api/platform/friends":
+            return "friends"
         if path == "/api/platform/cloud":
             return "cloud.save"
         if path == "/api/platform/achievements":
