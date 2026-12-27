@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from ._platform import _Pipe
 
 
-_SCOPES = {"profile", "cloud.save", "achievements", "leaderboards", "friends"}
+_SCOPES = {"profile", "cloud.save", "achievements", "leaderboards", "friends", "shared", "shared.public"}
 _KEY = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 
 
@@ -25,6 +25,8 @@ def _valid_id(value: object) -> bool:
 
 
 def _required_scope(method: str, path: str) -> str | None:
+    if method == "POST" and path in {"/api/platform/shared/" + action for action in ("query", "save", "delete", "like")}:
+        return "shared"
     if method == "POST" and path == "/api/platform/tickets":
         return "profile"
     if method == "GET":
@@ -61,7 +63,8 @@ def _credentials(data: dict, client_id: str, previous: _Credentials | None = Non
     scope = data.get("scope")
     parts = scope.split(" ") if isinstance(scope, str) else []
     valid = (scope == "profile train.save" if client_id == "hola-train"
-             else "profile" in parts and len(set(parts)) == len(parts) and set(parts) <= _SCOPES)
+             else "profile" in parts and len(set(parts)) == len(parts) and set(parts) <= _SCOPES
+             and ("shared.public" not in parts or "shared" in parts))
     token, expires = data.get("accessToken"), data.get("expiresIn")
     if (len(data) != 7 or not valid or not _valid_id(data.get("revision"))
             or not all(isinstance(data.get(k), str) and data[k].strip() for k in ("name", "userId"))

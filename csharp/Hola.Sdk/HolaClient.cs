@@ -262,7 +262,8 @@ public sealed partial class HolaClient : IDisposable
             {
                 // Reject duplicate fields in delegated data before binding to a typed model.
                 using var doc = await PlatformSession.ReadAsync(response, cancellationToken,
-                    array: typeof(T).IsArray, maxBytes: typeof(T) == typeof(CloudSave) ? PlatformData.ResponseLimit : 64 * 1024)
+                    array: typeof(T).IsArray, maxBytes: typeof(T) == typeof(CloudSave) ? PlatformData.ResponseLimit :
+                        typeof(T) == typeof(SharedPage) ? 300 * 1024 : 64 * 1024)
                     .ConfigureAwait(false);
                 return doc.RootElement.Deserialize(Metadata<T>()) ?? throw InvalidResponse(response);
             }

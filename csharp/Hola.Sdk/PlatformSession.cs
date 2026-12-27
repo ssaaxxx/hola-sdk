@@ -65,7 +65,8 @@ internal sealed class PlatformGrant
         if (clientId == "hola-train") return scope == "profile train.save";
         var scopes = scope.Split(' ');
         return scopes.Contains("profile") && scopes.Distinct().Count() == scopes.Length &&
-            scopes.All(s => s is "profile" or "cloud.save" or "achievements" or "leaderboards" or "friends");
+            (!scopes.Contains("shared.public") || scopes.Contains("shared")) &&
+            scopes.All(s => s is "profile" or "cloud.save" or "achievements" or "leaderboards" or "friends" or "shared" or "shared.public");
     }
 }
 

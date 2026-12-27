@@ -20,6 +20,7 @@ from ._platform_data import (
 )
 from ._platform_store import _AsyncStore, _Store, _STORE_ERRORS
 from ._transport import HolaPlatformError, _Transport, _json_object, _remaining, _site, _validate_options
+from ._shared import _Shared, _AsyncShared
 from ._workflows import _AsyncResource, _async_method, _run
 from .app import AsyncHolaApp, HolaApp, HolaIdentity
 
@@ -433,6 +434,7 @@ class HolaPlatform:
         self.friends = _Friends(app.api, pipe, self.user.id)
         self.store = _Store(pipe)
         self.cloud = _Cloud(app.api)
+        self.shared = _Shared(app.api)
         self.achievements = _Achievements(app.api)
         self.leaderboards = _Leaderboards(app.api)
         self._session = session
@@ -475,6 +477,7 @@ class AsyncHolaPlatform:
         self.friends = _AsyncFriends(_Friends(app.api._client, pipe, self.user.id))
         self.store = _AsyncStore(_Store(pipe))
         self.cloud = _AsyncCloud(_Cloud(app.api._client))
+        self.shared = _AsyncShared(_Shared(app.api._client))
         self.achievements = _AsyncAchievements(_Achievements(app.api._client))
         self.leaderboards = _AsyncLeaderboards(_Leaderboards(app.api._client))
         self._session = session
