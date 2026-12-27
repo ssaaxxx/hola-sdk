@@ -26,7 +26,7 @@ Python 与 C# 均支持个人令牌和桌面应用授权。为其他用户开发
 
 在「开发者中心 → 我的应用」登记应用，提交 Windows 版本供审核。站点须支持应用中心会话。用户登录 Hola Chat 0.4.30 或更高版本后，从应用中心启动应用。请在入口 EXE 进程内连接，子进程无法代为登录。客户端提供 `HOLA_BASE_URL` 和 `HOLA_CLIENT_ID`，SDK 自动核对站点与应用编号。手动设置这两个变量无法替代应用中心启动。
 
-基础登录自动完成，若用户曾撤销授权，再次启动需重新确认。基础资料 `profile` 只有账号标识和名称，不能查询钱包余额。应用可分别声明支持云存档 `cloud.save`、成就 `achievements` 和排行榜 `leaderboards`，无需用户逐项开启。成绩和已达成的成就公开，动态默认关闭，分享和购买逐次确认。进度也可由应用自行保存在本机或自己的服务器上。
+基础登录自动完成，若用户曾撤销授权，再次启动需重新确认。基础资料 `profile` 只有账号标识和名称，不能查询钱包余额。应用可分别声明支持云存档 `cloud.save`、成就 `achievements` 和排行榜 `leaderboards`，无需用户逐项开启。好友互动 `friends` 需在开发者中心声明，首次授权由玩家确认。成绩和已达成的成就公开，动态默认关闭，分享和购买逐次确认。进度也可由应用自行保存在本机或自己的服务器上。
 
 请按站点、应用编号和账号标识区分本机数据，名称只用于展示。会话凭据仅在 SDK 内存中使用，不可转交应用服务器。请勿记录凭据或登录票据。
 
@@ -44,6 +44,10 @@ Python 与 C# 均支持个人令牌和桌面应用授权。为其他用户开发
 | 读取时长 | `platform.stats.get()` | `await platform.Stats.GetAsync()` |
 | 读取存档 | `platform.cloud.load("main")` | `await platform.Cloud.LoadAsync("main")` |
 | 更新成就 | `platform.achievements.report("travel", 3, 5)` | `await platform.Achievements.ReportAsync("travel", 3, 5)` |
+| 读取同玩好友 | `page = platform.friends.list()` | `var page = await platform.Friends.ListAsync();` |
+| 查询好友资料 | `platform.friends.get(user_id)` | `await platform.Friends.GetAsync(userId)` |
+| 检查好友关系 | `platform.friends.is_friend(user_id)` | `await platform.Friends.IsFriendAsync(userId)` |
+| 打开好友主页 | `platform.friends.open_profile(user_id)` | `await platform.Friends.OpenProfileAsync(userId)` |
 | 查看好友榜 | `platform.leaderboards.get("distance", audience="friends")` | `await platform.Leaderboards.GetAsync("distance", audience: "friends")` |
 | 邀请好友 | `platform.share.invite("一起旅行吧")` | `await platform.Share.InviteAsync("一起旅行吧")` |
 | 获取内购商品 | `product = platform.store.get("star_train")` | `var product = await platform.Store.GetAsync("star_train");` |
@@ -51,6 +55,10 @@ Python 与 C# 均支持个人令牌和桌面应用授权。为其他用户开发
 | 按原购买编号查单 | `platform.store.get_order(op)` | `await platform.Store.GetOrderAsync(op)` |
 | 恢复永久商品与未消耗订单 | `platform.store.owned()` | `platform.Store.OwnedAsync()` |
 | 确认消耗 | `platform.store.consume(receipt, operation_id=consume_op)` | `await platform.Store.ConsumeAsync(receipt, operationId: consumeOp)` |
+
+好友服务需支持该功能的站点和 Windows 版 Hola Chat 0.4.35 及以上。只显示互相私聊过、均授权好友互动且已使用本应用的好友。拉黑、单独隐藏或撤销授权后不再可见。每页最多 40 人，单人查询不可见时返回空值。好友榜和邀请仍可独立使用。只有玩家主动点击时才打开主页或邀请。
+
+自建服务器可在一次性登录核验请求中增加 `friendId`，将挑战绑定到本次互动及双方账号。仅在返回的 `clientId`、`userId` 和 `friendId` 均与预期一致时接受。有效票据核验好友失败也会被消耗。奖励还须自行检查业务条件和去重，不能相信客户端传入的关系或用登录凭证直接发货。
 
 Python 也提供 `AsyncHolaPlatform`。会话凭据仅在内存中保留，最长有效 5 分钟，SDK 在请求前按需通过原连接续期。账号、授权版本或范围变化时续期失败，请从应用中心重新启动。分享需本人选择会话并确认。
 

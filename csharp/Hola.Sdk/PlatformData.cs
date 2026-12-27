@@ -48,6 +48,7 @@ internal sealed record ScoreWrite(string OperationId, int Score);
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(TicketRequest))]
+[JsonSerializable(typeof(FriendPage))]
 [JsonSerializable(typeof(CloudWrite))]
 [JsonSerializable(typeof(CloudSlot[]))]
 [JsonSerializable(typeof(CloudSave))]
@@ -83,6 +84,8 @@ internal static class PlatformData
 
     internal static string? RequiredScope(HttpMethod verb, string path)
     {
+        if (verb == HttpMethod.Get && (path == PlatformFriends.Path ||
+            path.StartsWith(PlatformFriends.Path + "?", StringComparison.Ordinal))) return "friends";
         if (verb == HttpMethod.Get && path == CloudPath) return "cloud.save";
         if (verb == HttpMethod.Get && path == AchievementsPath) return "achievements";
         var separator = path.LastIndexOf('/');

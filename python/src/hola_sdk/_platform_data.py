@@ -292,3 +292,73 @@ class _AsyncAchievements(_AsyncResource[_Achievements]):
 class _AsyncLeaderboards(_AsyncResource[_Leaderboards]):
     get = _async_method(_Leaderboards.get)
     submit = _async_write(_Leaderboards.submit)
+
+
+@dataclass(frozen=True, slots=True)
+class AppFriend:
+    """仅包含在本应用可见的资料和游玩状态。"""
+    id: str
+    name: str
+    avatar: str
+    is_playing: bool
+
+
+@dataclass(frozen=True, slots=True)
+class FriendPage:
+    items: tuple[AppFriend, ...]
+    next: str | None
+
+    def __iter__(self):
+        return iter(self.items)
+
+
+def _friend_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and len(value) <= 450 and all(
+        ord(c) >= 32 and not 127 <= ord(c) <= 159 for c in value)
+
+
+class _Friends:
+    def __init__(self, api, pipe, owner: str) -> None:
+        self._api, self._pipe, self._owner = api, pipe, owner
+
+    def _read(self, query: dict[str, str]) -> FriendPage:
+        if not all(_friend_text(v) for v in query.values()):
+            raise ValueError("好友账号或分页位置无效")
+        page = self._api._request("GET", "/api/platform/friends", query=query)
+        rows, cursor = page.get("items"), page.get("next")
+        if not isinstance(rows, list) or len(rows) > (1 if "userId" in query else 40):
+            raise _invalid()
+        seen = {self._owner, query.get("after")}
+        items: list[AppFriend] = []
+        for row in rows:
+            if (not isinstance(row, dict) or not all(_friend_text(row.get(k)) for k in ("id", "name", "avatar"))
+                    or type(row.get("isPlaying")) is not bool or row["id"] in seen
+                    or ("userId" in query and row["id"] != query["userId"])):
+                raise _invalid()
+            seen.add(row["id"])
+            items.append(AppFriend(row["id"], row["name"], row["avatar"], row["isPlaying"]))
+        if cursor is not None and (len(items) != 40 or cursor != items[-1].id):
+            raise _invalid()
+        return FriendPage(tuple(items), cursor)
+
+    def list(self, *, after: str | None = None) -> FriendPage:
+        """每页最多 40 人，传入上一页的 next 继续。"""
+        return self._read({} if after is None else {"after": after})
+
+    def get(self, user_id: str) -> AppFriend | None:
+        items = self._read({"userId": user_id}).items
+        return items[0] if items else None
+
+    def is_friend(self, user_id: str) -> bool:
+        return self.get(user_id) is not None
+
+    def open_profile(self, user_id: str) -> bool:
+        """仅在用户点击时请 Hola Chat 打开玩家主页。"""
+        return self.is_friend(user_id) and self._pipe.request("friend_profile", userId=user_id, timeout=60)["opened"]
+
+
+class _AsyncFriends(_AsyncResource[_Friends]):
+    list = _async_method(_Friends.list)
+    get = _async_method(_Friends.get)
+    is_friend = _async_method(_Friends.is_friend)
+    open_profile = _async_method(_Friends.open_profile)

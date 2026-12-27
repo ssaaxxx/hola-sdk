@@ -28,10 +28,10 @@
 
 ## 安装与首次调用
 
-从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 2.1.1 时执行
+从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 2.2.0 时执行
 
 ```sh
-python -m pip install ./hola_sdk-2.1.1-py3-none-any.whl
+python -m pip install ./hola_sdk-2.2.0-py3-none-any.whl
 ```
 
 也可解压[最新正式版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，进入 `hola-sdk-release/python/`。使用主分支源码时进入 `hola-sdk-main/python/`。使用独立 Python 包时进入解压目录。在包含 `pyproject.toml` 的目录执行以下命令。
@@ -80,6 +80,25 @@ asyncio.run(main())
 - 连接时取得的账号标识和名称可直接读取。若需刷新显示名称，可调用 `platform.user.get()`，异步时加 `await`。
 - 保持连接直到退出。会话凭据最长有效 5 分钟，SDK 会在请求前按需向原 Hola Chat 续期。账号、授权版本或权限变化时停止续期。退出 `with` 或 `async with` 后释放连接及凭据。需撤销授权时由用户在 Hola Chat 操作。
 - 捕获 `HolaPlatformError` 后可按 `code` 核对原因。`desktop_unavailable` 提示从新版应用中心启动，`login_required` 提示先登录，`insufficient_scope` 表示当前应用缺少权限。断开后请核对原业务结果，再从应用中心重新启动。不会自动重放购买或分享。
+
+#### 同玩好友
+
+在开发者中心申请 `friends`，使用支持好友互动的站点和 Windows 版 Hola Chat 0.4.35 或更高版本。双方都同意并使用过本应用才会互相显示。每页最多 40 人，返回账号标识、昵称、头像键和本应用的公开游玩状态。没有展示游玩状态不代表离线。遇到 409 请从第一页重新查询。拉黑、隐藏和撤销会改变可见范围。
+
+```py
+from hola_sdk import HolaPlatform
+
+with HolaPlatform.connect() as app:
+    page = app.friends.list()
+    while True:
+        for friend in page:
+            print(friend.name, friend.is_playing)
+        if page.next is None:
+            break
+        page = app.friends.list(after=page.next)
+```
+
+互动前可查询单个好友。打开主页应由玩家点击触发。自建服务器可在下节核验请求中指定 `friendId`，比对返回的应用、用户和好友标识，拒绝缺项或失败的核验。每次使用新的挑战，不能直接用客户端传来的好友标识发奖。
 
 #### 登录自建应用服务器
 

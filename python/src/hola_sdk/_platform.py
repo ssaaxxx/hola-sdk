@@ -16,7 +16,7 @@ import unicodedata
 
 from ._session import _Session, _credentials, _valid_id
 from ._platform_data import (
-    _Achievements, _AsyncAchievements, _AsyncCloud, _AsyncLeaderboards, _Cloud, _Leaderboards,
+    _Friends, _AsyncFriends, _Achievements, _AsyncAchievements, _AsyncCloud, _AsyncLeaderboards, _Cloud, _Leaderboards,
 )
 from ._platform_store import _AsyncStore, _Store, _STORE_ERRORS
 from ._transport import HolaPlatformError, _Transport, _json_object, _remaining, _site, _validate_options
@@ -232,6 +232,9 @@ def _response(raw: bytes, kind: str) -> dict:
     if kind in ("connect", "renew"):
         # Session-specific identity and scope are checked under the same pipe lock.
         return result
+    elif kind == "friend_profile":
+        if len(result) != 2 or type(result.get("opened")) is not bool:
+            raise _invalid()
     elif kind == "share":
         if len(result) != 2 or type(result.get("shared")) is not bool:
             raise _invalid()
@@ -427,6 +430,7 @@ class HolaPlatform:
         self.activity = _Activity(pipe)
         self.stats = _Stats(pipe)
         self.share = _Share(pipe)
+        self.friends = _Friends(app.api, pipe, self.user.id)
         self.store = _Store(pipe)
         self.cloud = _Cloud(app.api)
         self.achievements = _Achievements(app.api)
@@ -468,6 +472,7 @@ class AsyncHolaPlatform:
         self.activity = _AsyncActivity(_Activity(pipe))
         self.stats = _AsyncStats(_Stats(pipe))
         self.share = _AsyncShare(_Share(pipe))
+        self.friends = _AsyncFriends(_Friends(app.api._client, pipe, self.user.id))
         self.store = _AsyncStore(_Store(pipe))
         self.cloud = _AsyncCloud(_Cloud(app.api._client))
         self.achievements = _AsyncAchievements(_Achievements(app.api._client))

@@ -8,7 +8,7 @@ from ._platform import AsyncHolaPlatform, HolaPlatform, HolaPlayStats
 from ._platform_store import StoreProduct, StorePurchase, StoreReceipt
 from ._platform_data import (
     Achievement, AchievementReceipt, CloudSave, CloudSlot, CloudReceipt,
-    Leaderboard, AppLeaderboardEntry, ScoreReceipt,
+    AppFriend, FriendPage, Leaderboard, AppLeaderboardEntry, ScoreReceipt,
 )
 from ._chat import AsyncChat, AsyncMessage, AsyncPreparedSend, AsyncUser, Chat, SentMessage, Message, PreparedSend, Sender, User
 from ._commerce import AsyncOrder, DailyTotals, Entry, Order
@@ -25,7 +25,7 @@ __all__ = [
     "HolaPlatform", "AsyncHolaPlatform", "HolaPlayStats",
     "StoreProduct", "StorePurchase", "StoreReceipt",
     "Achievement", "AchievementReceipt", "CloudSave", "CloudSlot", "CloudReceipt",
-    "Leaderboard", "AppLeaderboardEntry", "ScoreReceipt",
+    "AppFriend", "FriendPage", "Leaderboard", "AppLeaderboardEntry", "ScoreReceipt",
     "API_VERSION", "HolaClient", "AsyncHolaClient", "HolaApiError", "HolaCancelledError",
     "HolaError", "HolaTransportError", "Chat", "AsyncChat", "Message", "AsyncMessage", "Sender",
     "SentMessage", "PreparedSend", "AsyncPreparedSend", "Order", "AsyncOrder", "Entry",

@@ -29,7 +29,7 @@ Windows 桌面应用使用 `HolaPlatform` 登录、存档、分享和请求内�
 从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载对应版本的 NuGet 包，保存到应用项目旁的 `packages/` 目录。在应用项目目录中运行以下命令，项目名和版本号请换成实际值。
 
 ```sh
-dotnet add MyApp.csproj package Hola.Sdk --version 2.1.1 --source ../packages
+dotnet add MyApp.csproj package Hola.Sdk --version 2.2.0 --source ../packages
 ```
 
 也可改用[稳定版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，解压后将 `hola-sdk-release/` 与应用项目目录并列，添加项目引用。
@@ -64,6 +64,27 @@ Console.WriteLine($"{platform.User.Name}，本次 {stats.ElapsedSeconds} 秒，�
 - 连接时取得的账号标识和名称可直接读取。若需刷新显示名称，可调用 `await platform.User.GetAsync()`。
 - 保持连接直到退出。会话凭据最长有效 5 分钟，SDK 会在请求前按需向原 Hola Chat 续期。账号、授权版本或权限变化时停止续期。退出 `using` 作用域后释放连接及凭据。需撤销授权时由用户在 Hola Chat 操作。
 - 捕获 `HolaPlatformException` 后可按 `Code` 核对原因。`desktop_unavailable` 提示从新版应用中心启动，`login_required` 提示先登录，`insufficient_scope` 表示当前应用缺少权限。断开后请核对原业务结果，再从应用中心重新启动。不会自动重放购买或分享。
+
+#### 同玩好友
+
+在开发者中心申请 `friends`，使用支持好友互动的站点和 Windows 版 Hola Chat 0.4.35 或更高版本。双方都同意并使用过本应用才会互相显示。每页最多 40 人，返回账号标识、昵称、头像键和本应用的公开游玩状态。没有展示游玩状态不代表离线。遇到 409 请从第一页重新查询。拉黑、隐藏和撤销会改变可见范围。
+
+```cs
+using System;
+using Hola.Sdk;
+
+using var app = await HolaPlatform.ConnectAsync();
+var page = await app.Friends.ListAsync();
+while (true)
+{
+    foreach (var friend in page.Items)
+        Console.WriteLine($"{friend.Name} {friend.IsPlaying}");
+    if (page.Next is null) break;
+    page = await app.Friends.ListAsync(after: page.Next);
+}
+```
+
+互动前可查询单个好友。打开主页应由玩家点击触发。自建服务器可在下节核验请求中指定 `friendId`，比对返回的应用、用户和好友标识，拒绝缺项或失败的核验。每次使用新的挑战，不能直接用客户端传来的好友标识发奖。
 
 #### 登录自建应用服务器
 
