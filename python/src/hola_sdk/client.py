@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from collections.abc import Callable, Iterable, Iterator
 from functools import cached_property
 from typing import BinaryIO, Literal, cast
 
 from . import models
 from ._cards import _Cards
-from ._helpers import _integer, _message_ids, _Unset
+from ._helpers import _fruit, _integer, _message_ids, _Unset
 from ._streams import _Transfer
 from ._transport import _Transport, _segment
 from ._workflows import _payment_url, _statement_pages, _wait_for_payment
 
-API_VERSION = "2026-12-28"
+API_VERSION = "2026-12-29"
 
 
 class _Resource:
@@ -150,7 +151,7 @@ class Collections(_Resource):
             array=True,
         ))
 
-    def create_order(self, *, order_no: str, amount: str | int, purpose: str) -> models.CollectionResult:
+    def create_order(self, *, order_no: str, amount: int | Decimal | str, purpose: str) -> models.CollectionResult:
         """创建单次果果收款码。POST /api/fruit/collections/orders（collections）。"""
         payload: models.CollectionOrderRequest = {"orderNo": order_no, "amount": amount, "purpose": purpose}
         return cast(models.CollectionResult, self._client._request(
@@ -169,7 +170,7 @@ class Collections(_Resource):
         """从待支付订单生成本站付款链接，不发起请求。"""
         return _payment_url(self._client._root, order)
 
-    def wait_for_payment(self, order_no: str, *, expected_amount: int, timeout: float = 60,
+    def wait_for_payment(self, order_no: str, *, expected_amount: int | Decimal, timeout: float = 60,
                          poll_interval: float = 2) -> models.CollectionOrderView:
         """按原单号和金额核对，返回 paid、expired 或 disabled。超时抛出 TimeoutError。"""
         return _wait_for_payment(self.get_order, order_no, expected_amount, timeout, poll_interval)
@@ -1336,9 +1337,9 @@ class Wallet(_Resource):
             query={"includeTransactions": include_transactions},
         ))
 
-    def get_balance(self) -> int:
+    def get_balance(self) -> int | Decimal:
         """只查果果余额，省略近期流水。"""
-        return _integer(self.get(include_transactions=False).get("balance"), "余额")
+        return _fruit(self.get(include_transactions=False).get("balance"), "余额")
 
 
 class HolaClient(_Transport):

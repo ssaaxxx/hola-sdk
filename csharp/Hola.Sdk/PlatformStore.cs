@@ -14,15 +14,17 @@ public sealed class StoreProduct
     /// <summary>permanent 为永久商品，consumable 为消耗品。</summary>
     public string Kind { get; }
     /// <summary>单件所需的果果数。</summary>
-    public int Price { get; }
+    public int Price => checked((int)FruitAmounts.Whole(ExactPrice));
+    /// <summary>以果果计的精确单价。</summary>
+    public decimal ExactPrice { get; }
     /// <summary>商品版本，价格或内容变化后需重新确认。</summary>
     public string Revision { get; }
 
-    internal StoreProduct(object session, string sku, string name, string kind, int price, string revision) =>
-        (Session, Sku, Name, Kind, Price, Revision) = (session, sku, name, kind, price, revision);
+    internal StoreProduct(object session, string sku, string name, string kind, decimal price, string revision) =>
+        (Session, Sku, Name, Kind, ExactPrice, Revision) = (session, sku, name, kind, price, revision);
 
     internal bool Matches(StoreProduct other) => Sku == other.Sku && Name == other.Name && Kind == other.Kind &&
-        Price == other.Price && Revision == other.Revision;
+        ExactPrice == other.ExactPrice && Revision == other.Revision;
 }
 
 /// <summary>已付款订单。按 OrderId 去重交付，消耗品交付后再确认消耗。</summary>
@@ -80,7 +82,7 @@ public sealed class PlatformStore
             {
                 w.WriteString("sku", product.Sku);
                 w.WriteString("revision", product.Revision);
-                w.WriteNumber("price", product.Price);
+                w.WriteNumber("price", product.ExactPrice);
                 w.WriteString("operationId", id);
             }, root =>
             {
@@ -170,8 +172,8 @@ public sealed class PlatformStore
         var kind = item.GetProperty("kind").GetString();
         var revision = item.GetProperty("revision").GetString();
         if (!ValidSku(sku) || name is not { Length: > 0 and <= 40 } || kind is not ("permanent" or "consumable")
-            || !PlatformProfile.ValidId(revision) || !item.GetProperty("price").TryGetInt32(out var price)
-            || price is < 1 or > 1_000_000) throw Invalid();
+            || !PlatformProfile.ValidId(revision) || !item.GetProperty("price").TryGetDecimal(out var price)
+            || price is < 0.01m or > 1_000_000 || price % 0.01m != 0) throw Invalid();
         try { PlatformActivity.CheckLine(name, 40); }
         catch (ArgumentException) { throw Invalid(); }
         return new(session, sku!, name, kind, price, revision);

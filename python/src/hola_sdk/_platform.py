@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -217,7 +218,8 @@ class _Pipe:
 
 def _response(raw: bytes, kind: str) -> dict:
     try:
-        result = json.loads(raw.decode("utf-8"), object_pairs_hook=_json_object)
+        result = json.loads(raw.decode("utf-8"), object_pairs_hook=_json_object,
+                            parse_float=Decimal if kind.startswith("store_") else float)
     except (ValueError, RecursionError):
         raise _invalid() from None
     if not isinstance(result, dict) or type(result.get("v")) is not int or result["v"] != 2:

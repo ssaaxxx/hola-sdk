@@ -7,7 +7,7 @@ namespace Hola.Sdk;
 public sealed partial class HolaClient
 {
     /// <summary>API 契约日期。</summary>
-    public const string ApiVersion = "2026-12-28";
+    public const string ApiVersion = "2026-12-29";
 
     private BadgesClient? badges;
     /// <summary>个人勋章（badges）。</summary>
@@ -196,7 +196,7 @@ public sealed partial class CollectionsClient
     /// <summary>创建单次果果收款码</summary>
     /// <remarks>POST /api/fruit/collections/orders · collections</remarks>
     /// <param name="orderNo">开发者自定订单号，1～64 位 ASCII 字母、数字、下划线或短横线，区分大小写，不去空白。每个收款账号独立去重，同号重试须保持金额及去除首尾空白后的用途一致。</param>
-    /// <param name="amount">用户确认支付的果果数，1～1,000,000 的整数。</param>
+    /// <param name="amount">用户确认支付的果果数，0.01～1,000,000，最多两位小数。</param>
     /// <param name="purpose">收款用途，去除首尾空白后 1～80 个字符，不含控制字符。</param>
     /// <param name="cancellationToken">取消等待本次请求。</param>
     public Task<CollectionResult> CreateOrderAsync(string orderNo, long amount, string purpose, CancellationToken cancellationToken = default) =>

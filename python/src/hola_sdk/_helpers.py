@@ -1,5 +1,6 @@
 """Small conversions for resource methods. No HTTP requests or retries here."""
 
+from decimal import Decimal
 import re
 from collections.abc import Iterable
 from enum import Enum
@@ -20,6 +21,22 @@ def _integer(value: object, label: str) -> int:
     if type(value) is int and -(2**63) <= value < 2**63:
         return value
     raise HolaTransportError(f"响应缺少有效的{label}")
+
+
+def _is_price(value: object) -> bool:
+    if type(value) is int:
+        return 1 <= value <= 1_000_000
+    return (isinstance(value, Decimal) and value.is_finite() and Decimal("0.01") <= value <= 1_000_000
+            and value.as_tuple().exponent >= -2)
+
+
+def _fruit(value: object, label: str) -> int | Decimal:
+    if isinstance(value, str) and re.fullmatch(r"-?(?:0|[1-9][0-9]{0,18})(?:\.[0-9]{1,2})?", value):
+        value = Decimal(value) if "." in value else int(value)
+    if (isinstance(value, Decimal) and value.is_finite() and value.as_tuple().exponent >= -2
+            and -(2**63) <= value < 2**63):
+        return int(value) if value == int(value) else value
+    return _integer(value, label)
 
 
 def _message_ids(values: Iterable[str]) -> str:

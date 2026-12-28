@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 import gzip
 import io
 import http.client
@@ -302,6 +303,13 @@ class _Transport:
             elif content_type == "application/json":
                 if not isinstance(body, dict):
                     raise TypeError("JSON 请求正文必须是字典")
+                if path == "/api/fruit/collections/orders":
+                    from ._helpers import _is_price
+                    amount = body.get("amount")
+                    if not isinstance(amount, str) and not _is_price(amount):
+                        raise ValueError("收款金额应为 0.01 至 1000000 果果，请使用整数或 Decimal")
+                    if isinstance(amount, Decimal):
+                        body = {**body, "amount": format(amount, "f")}
                 data = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":") if shared else None).encode("utf-8")
             elif isinstance(body, bytes):
                 data = body
@@ -373,7 +381,8 @@ class _Transport:
                         raise gzip.BadGzipFile("Invalid DEFLATE stream") from None
                     if len(result) > 300 * 1024:
                         raise HolaTransportError("共享内容超过限制", request_id=request_id)
-                parsed = json.loads(result, object_pairs_hook=_json_object if self._session else None)
+                parsed = json.loads(result, parse_float=Decimal if target.startswith(self._prefix + "/api/fruit/") else float,
+                                    object_pairs_hook=_json_object if self._session else None)
                 if not isinstance(parsed, list if array else dict):
                     raise HolaTransportError("JSON 响应的结构不符合 API 契约", request_id=request_id)
                 return parsed
