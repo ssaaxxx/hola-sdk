@@ -1,10 +1,51 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Diagnostics;
 
 namespace Hola.Sdk;
 
 /// <summary>北京时间当天的果果收支合计，支出以正数表示。</summary>
 public sealed record DailyTotals(DateOnly Date, long Income, long Expense);
+
+/// <summary>精确到百分之一果果的当天收支。</summary>
+public sealed record ExactDailyTotals(DateOnly Date, decimal Income, decimal Expense);
+
+internal interface IFruitWire<T, TWire>
+{
+    T Read();
+    static abstract TWire From(T value);
+}
+
+// Use generated metadata for the wire model, including nested amount-bearing objects.
+// This keeps existing public integer initializers and their serializer attributes intact.
+internal sealed class FruitJson<T, TWire> : JsonConverter<T> where TWire : class, IFruitWire<T, TWire>
+{
+    private static JsonTypeInfo<TWire> Metadata => (JsonTypeInfo<TWire>)HolaJson.Default.GetTypeInfo(typeof(TWire))!;
+
+    public override T Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+        (JsonSerializer.Deserialize(ref reader, Metadata) ?? throw new JsonException()).Read();
+
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, TWire.From(value), Metadata);
+}
+
+internal static class FruitAmounts
+{
+    internal static long Whole(decimal value) => decimal.Truncate(value) == value
+        ? checked((long)value)
+        : throw new InvalidDataException("金额包含小数，请使用对应的 Exact 金额接口。");
+
+    internal static long? Whole(decimal? value) => value.HasValue ? Whole(value.Value) : null;
+
+    internal static decimal OrderAmount(decimal value)
+    {
+        if (value is < 0.01m or > 1_000_000m || value % 0.01m != 0)
+            throw new ArgumentOutOfRangeException(nameof(value), "金额须为 0.01 到 1000000 果果，最多两位小数。");
+        return decimal.Truncate(value * 100) / 100;
+    }
+}
 
 /// <summary>余额与账单，日期使用北京时间。</summary>
 public sealed class WalletOperations
@@ -17,15 +58,26 @@ public sealed class WalletOperations
     public async Task<long> BalanceAsync(CancellationToken cancellationToken = default) =>
         (await wallet.ReadBalanceAsync(cancellationToken).ConfigureAwait(false)).Balance;
 
+    /// <summary>以果果计的精确余额。</summary>
+    public async Task<decimal> BalanceExactAsync(CancellationToken cancellationToken = default) =>
+        (await wallet.ReadBalanceAsync(cancellationToken).ConfigureAwait(false)).ExactBalance;
+
     /// <summary>直接读取今天的收支合计，无需逐笔拉取流水。</summary>
     public async Task<DailyTotals> TodayAsync(CancellationToken cancellationToken = default)
+    {
+        var exact = await TodayExactAsync(cancellationToken).ConfigureAwait(false);
+        return new(exact.Date, FruitAmounts.Whole(exact.Income), FruitAmounts.Whole(exact.Expense));
+    }
+
+    /// <summary>精确到百分之一果果的今日收支。</summary>
+    public async Task<ExactDailyTotals> TodayExactAsync(CancellationToken cancellationToken = default)
     {
         var day = Today;
         var page = await wallet.GetStatementPageAsync(day, day, take: 1, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
-        if (page.Income < 0 || page.Expense < 0)
+        if (page.ExactIncome < 0 || page.ExactExpense < 0)
             throw new InvalidDataException("今日收支合计异常，请重新查询。");
-        return new DailyTotals(day, page.Income, page.Expense);
+        return new ExactDailyTotals(day, page.ExactIncome, page.ExactExpense);
     }
 
     /// <summary>从今天起向前取指定天数的账单，含今天，按北京时间计算。每页最多 100 条。</summary>
@@ -80,6 +132,17 @@ public sealed partial class WalletClient
 
 public sealed partial class CollectionsClient
 {
+    /// <summary>创建或恢复同号同参订单，金额单位为果果。</summary>
+    public Task<CollectionResult> CreateOrderExactAsync(string orderNo, decimal amount, string purpose,
+        CancellationToken cancellationToken = default) =>
+        client.ReadAsync<CollectionResult>(HttpMethod.Post, "api/fruit/collections/orders", cancellationToken,
+            HolaClient.JsonBody(new CollectionOrderRequest { OrderNo = orderNo, Amount = FruitAmounts.OrderAmount(amount), Purpose = purpose }));
+
+    /// <summary>按订单号和精确金额等待付款。</summary>
+    public Task<CollectionOrderView> WaitForPaymentExactAsync(string orderNo, decimal expectedAmount,
+        TimeSpan? timeout = null, TimeSpan? pollInterval = null, CancellationToken cancellationToken = default) =>
+        PollAsync(orderNo, FruitAmounts.OrderAmount(expectedAmount), timeout, pollInterval, false, cancellationToken);
+
     /// <summary>从待支付订单生成本站付款链接，不发起请求。请将链接编码为二维码交给付款人。</summary>
     public string GetPaymentUrl(CollectionOrderView order)
     {
@@ -99,7 +162,7 @@ public sealed partial class CollectionsClient
         TimeSpan? timeout = null, TimeSpan? pollInterval = null, CancellationToken cancellationToken = default) =>
         PollAsync(orderNo, expectedAmount, timeout, pollInterval, false, cancellationToken);
 
-    internal async Task<CollectionOrderView> PollAsync(string orderNo, long expectedAmount,
+    internal async Task<CollectionOrderView> PollAsync(string orderNo, decimal expectedAmount,
         TimeSpan? timeout, TimeSpan? pollInterval, bool adaptive, CancellationToken cancellationToken)
     {
         var duration = timeout ?? TimeSpan.FromMinutes(1);
@@ -117,7 +180,7 @@ public sealed partial class CollectionsClient
             {
                 var order = await GetOrderAsync(orderNo, deadline.Token).ConfigureAwait(false);
                 deadline.Token.ThrowIfCancellationRequested();
-                if (order.OrderNo != orderNo || order.Amount != expectedAmount)
+                if (order.OrderNo != orderNo || order.ExactAmount != expectedAmount)
                     throw new InvalidDataException("收款回执与原订单号或金额不符，请核对原订单。");
                 if (order.Status is "paid" or "expired" or "disabled") return order;
                 if (order.Status != "pending") throw new InvalidDataException("无法识别收款状态，请核对原订单。");

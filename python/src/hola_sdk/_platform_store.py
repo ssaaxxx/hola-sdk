@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from ._helpers import _is_price
 from ._session import _valid_id
 from ._operations import _async_rows, _async_write, _writing
 from ._platform_data import _operation, _valid_int, _valid_key
@@ -51,7 +53,7 @@ class StoreProduct:
     sku: str
     name: str
     kind: str
-    price: int
+    price: int | Decimal
     revision: str
     _session: object = field(repr=False)
 
@@ -88,7 +90,7 @@ class _Store:
         from ._platform import _check_line
         if (not _sku(item.get("sku")) or not item.get("name") or not _valid_id(item.get("revision"))
                 or item.get("kind") not in ("permanent", "consumable")
-                or not _valid_int(item.get("price"), 1, 1_000_000)):
+                or not _is_price(item.get("price"))):
             raise _invalid()
         try:
             _check_line(item["name"], 40)
@@ -131,7 +133,8 @@ class _Store:
         op = _operation(operation_id)
         with _write(op), self._pipe.exchange(
                 "store_purchase", timeout=_CHECKOUT_SECONDS, sku=product.sku,
-                revision=product.revision, price=product.price, operationId=op) as result:
+                revision=product.revision, price=format(product.price, "f") if isinstance(product.price, Decimal) else product.price,
+                operationId=op) as result:
             row = self._read_receipt(result)
             if row is not None and (row.operation_id != op or row.product != product):
                 raise _invalid()

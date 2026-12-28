@@ -137,8 +137,27 @@ def instance_fields(cls):
             and not node.attr.startswith("_")}
 
 
+# Existing integer calls still receive integers. Only these amounts can now also
+# carry Decimal on sites that support the 2026-12-29 fruit contract.
+MONEY_OUTPUTS = {"hola_sdk.models." + field for field in """
+BistroHome.balance CollectionOrderView.amount CollectionResultOrder.amount DailyCultivationResult.balance
+DrawingHeartbeat.balance DrawingRoomView.balance FarmResult.balance FarmSnapshot.balance
+FishingHome.balance FishingResult.balance FruitBalance.balance FruitStatement.expense
+FruitStatement.income FruitStatementItem.amount FruitStatementItem.balanceAfter FruitWallet.balance
+LeaderboardPageItem.score NotificationItemWallet.amount NotificationItemWallet.balanceAfter
+RedPacketClaimItem.amount ScratchOverview.balance ScratchOverviewPendingTicket.balanceAfter
+ScratchPurchaseResult.balance ScratchPurchaseResultTicket.balanceAfter ScratchRevealResult.balance
+ScratchRevealResultTicket.balanceAfter ScratchTicketItem.balanceAfter ScratchTicketPageItem.balanceAfter
+SkinGiftReceipt.balance SkinShopReceipt.balance SkinShopView.balance SkinShopViewPendingDraw.balance
+SkinShopViewPendingDrawExpected.balance
+""".split()} | {"hola_sdk.client.Wallet.get_balance return", "hola_sdk.async_client.AsyncWallet.get_balance return",
+                "hola_sdk.app.Wallet.balance return", "hola_sdk.app.AsyncWallet.balance return"}
+
+
 class Comparison:
-    def __init__(self, *, platform_upgrade=False):
+    def __init__(self, *, platform_upgrade=False, fruit_upgrade=False):
+        self.fruit_upgrade = fruit_upgrade
+        self.expanded_amounts = set()
         self.platform_upgrade = platform_upgrade
         self.errors = []
         self.additions = set()
@@ -156,6 +175,18 @@ class Comparison:
                 and before == {"hola_sdk._oauth._Session"} and after == {"hola_sdk._session._Session"}):
             return
         if before == after:
+            return
+        if (self.fruit_upgrade and path in MONEY_OUTPUTS and alternatives(int) <= before
+                and after == before | {"decimal.Decimal"}):
+            self.expanded_amounts.add(path)
+            return
+        # Mapping is covariant in its values. This widens only accepted order
+        # amounts, while keeping the same read-only string keys.
+        if (input_only and path in ("hola_sdk.app.Payments.get_many.expected_amounts",
+                                    "hola_sdk.app.AsyncPayments.get_many.expected_amounts")
+                and before == {"collections.abc.Mapping[builtins.str, builtins.int]"}
+                and after == {"collections.abc.Mapping[builtins.str, builtins.int | decimal.Decimal]"}):
+            self.additions.add(path)
             return
         if input_only and before < after:
             self.additions.add(path)
@@ -244,13 +275,16 @@ class Comparison:
 
 
 def compare(baseline, candidate):
-    def major(root):
+    def version(root):
         project = root / "pyproject.toml"
-        if project.is_file():
-            return tomllib.loads(project.read_text(encoding="utf-8-sig"))["project"]["version"].partition(".")[0]
+        if not project.is_file():
+            return (0, 0)
+        value = tomllib.loads(project.read_text(encoding="utf-8-sig"))["project"]["version"]
+        return tuple(int(part) for part in value.split(".")[:2])
 
-    # All other transitions, including 2.x -> 2.x, retain strict checks.
-    result = Comparison(platform_upgrade=major(baseline) == "1" and major(candidate) == "2")
+    previous, current = version(baseline), version(candidate)
+    result = Comparison(platform_upgrade=previous[0] == 1 and current[0] == 2,
+                        fruit_upgrade=(1, 0) <= previous < (2, 5) <= current < (3, 0))
     try:
         result.compare(load(baseline, "_baseline"), load(candidate, "_candidate"))
     finally:
@@ -261,6 +295,18 @@ def compare(baseline, candidate):
 
 
 def self_test():
+    from decimal import Decimal
+    field = "hola_sdk.models.CollectionOrderView.amount"
+    for path, upgrade, new_type, accepted in [
+        (field, True, int | Decimal, True), (field, True, Decimal, False),
+        (field, True, int | float, False), (field, False, int | Decimal, False),
+        (field + "Changed", True, int | Decimal, False),
+    ]:
+        probe = Comparison(fruit_upgrade=upgrade)
+        probe.annotation(path, int, new_type)
+        if bool(probe.errors) == accepted:
+            raise AssertionError(f"Unexpected decimal change: {path}")
+
     def old(base_url, client_id, *, scopes=(), timeout=60): pass
     def new(*, timeout=60): pass
 
@@ -379,6 +425,8 @@ def main():
     if result.errors:
         print(*result.errors, sep="\n", file=sys.stderr)
         return 1
+    if result.expanded_amounts:
+        print(f"NOTICE: {len(result.expanded_amounts)} amount outputs also accept Decimal on precision-aware sites")
     print(f"PUBLIC_ADDITIONS={len(result.additions)}")
     return 0
 

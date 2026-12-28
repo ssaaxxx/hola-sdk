@@ -1,5 +1,6 @@
 # Auto-generated. Do not edit.
 
+from decimal import Decimal
 from typing import Literal, NotRequired, TypedDict
 
 FarmAction = Literal['Open', 'BuySeeds', 'Plant', 'Water', 'Harvest', 'Remove', 'Sell', 'Expand', 'UpgradeSoil', 'AdoptDog', 'UpgradeDog', 'FeedDog', 'Steal', 'EndProtection', 'Follow', 'Unfollow', 'PrepareOrders', 'AcceptOrder', 'ReplaceOrder', 'AbandonOrder', 'DeliverOrder', 'UnlockBreeding', 'StartBreeding', 'CollectBreeding', 'SaveLayout']
@@ -432,7 +433,7 @@ FarmSnapshot = TypedDict("FarmSnapshot", {
     "level": str | int,
     "experience": str | int,
     "nextLevelExperience": str | int | None,
-    "balance": str | int | None,
+    "balance": int | Decimal | str | None,
     "protectionUntilUtc": str | None,
     "dogLevel": str | int,
     "dogFedUntilUtc": str | None,
@@ -596,7 +597,7 @@ FarmResultLayoutReceipt = TypedDict("FarmResultLayoutReceipt", {
 FarmResult = TypedDict("FarmResult", {
     "succeeded": bool,
     "message": str,
-    "balance": NotRequired[str | int],
+    "balance": NotRequired[int | Decimal | str],
     "quantity": NotRequired[str | int],
     "profit": NotRequired[str | int],
     "caught": NotRequired[bool],
@@ -961,7 +962,7 @@ FishingHome = TypedDict("FishingHome", {
     "rodLevel": str | int,
     "patience": str | int,
     "nextPatienceUtc": str | None,
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "rules": FishingHomeRules,
     "regions": list[FishingHomeRegionsItem],
     "session": FishingHomeSession | None,
@@ -1028,7 +1029,7 @@ FishingResult = TypedDict("FishingResult", {
     "message": str,
     "session": NotRequired[FishingHomeSession | None],
     "catch": NotRequired[FishingResultCatch | None],
-    "balance": NotRequired[str | int],
+    "balance": NotRequired[int | Decimal | str],
     "alreadyProcessed": NotRequired[bool],
     "badge": NotRequired[FarmResultBadge | None],
 })
@@ -1131,13 +1132,13 @@ FishingKings = TypedDict("FishingKings", {
 })
 
 FruitBalance = TypedDict("FruitBalance", {
-    "balance": str | int,
+    "balance": int | Decimal | str,
 })
 
 CollectionOrderView = TypedDict("CollectionOrderView", {
     "orderNo": str,
     "code": str,
-    "amount": str | int,
+    "amount": int | Decimal | str,
     "purpose": str,
     "recipientId": str,
     "recipientName": str,
@@ -1149,14 +1150,14 @@ CollectionOrderView = TypedDict("CollectionOrderView", {
 
 CollectionOrderRequest = TypedDict("CollectionOrderRequest", {
     "orderNo": str,
-    "amount": str | int,
+    "amount": int | Decimal | str,
     "purpose": str,
 })
 
 CollectionResultOrder = TypedDict("CollectionResultOrder", {
     "orderNo": str,
     "code": str,
-    "amount": str | int,
+    "amount": int | Decimal | str,
     "purpose": str,
     "recipientId": str,
     "recipientName": str,
@@ -1179,15 +1180,15 @@ DailyCultivationResult = TypedDict("DailyCultivationResult", {
     "weeklyBonus": str | int,
     "monthlyBonus": str | int,
     "consecutiveDays": str | int,
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "error": NotRequired[str | None],
     "reward": NotRequired[str | int],
 })
 
 FruitStatementItem = TypedDict("FruitStatementItem", {
     "id": str,
-    "amount": str | int,
-    "balanceAfter": str | int,
+    "amount": int | Decimal | str,
+    "balanceAfter": int | Decimal | str,
     "sourceApplication": str,
     "externalOperationId": str,
     "description": str,
@@ -1198,8 +1199,8 @@ FruitStatementItem = TypedDict("FruitStatementItem", {
 FruitStatement = TypedDict("FruitStatement", {
     "items": list[FruitStatementItem],
     "nextCursor": str | None,
-    "income": str | int,
-    "expense": str | int,
+    "income": int | Decimal | str,
+    "expense": int | Decimal | str,
     "snapshot": str,
 })
 
@@ -1225,7 +1226,7 @@ FruitWalletRules = TypedDict("FruitWalletRules", {
 })
 
 FruitWallet = TypedDict("FruitWallet", {
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "cultivation": FruitWalletCultivation,
     "transactions": list[FruitStatementItem],
     "rules": FruitWalletRules,
@@ -1327,7 +1328,7 @@ BistroHomeScriptsItem = TypedDict("BistroHomeScriptsItem", {
 BistroHome = TypedDict("BistroHome", {
     "serverUtc": str,
     "day": str,
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "tickets": list[BistroHomeTicketsItem],
     "dishes": list[BistroHomeDishesItem],
     "unlocked": list[str],
@@ -1459,7 +1460,7 @@ DrawingRoomView = TypedDict("DrawingRoomView", {
     "refreshCost": str | int,
     "canRefreshChoices": bool,
     "choicesRefreshed": bool,
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "closedReason": NotRequired[str | None],
     "stellarDrop": NotRequired[DrawingRoomViewStellarDrop | None],
 })
@@ -1515,7 +1516,7 @@ DrawingHeartbeat = TypedDict("DrawingHeartbeat", {
     "canvasRevision": str | int,
     "serverUtc": str,
     "online": list[str],
-    "balance": str | int | None,
+    "balance": int | Decimal | str | None,
 })
 
 DrawingInkRequest = TypedDict("DrawingInkRequest", {
@@ -1542,7 +1543,7 @@ LeaderboardPageItem = TypedDict("LeaderboardPageItem", {
     "userId": str,
     "displayName": str,
     "avatarKey": str,
-    "score": str | int,
+    "score": int | Decimal | str,
     "rank": str | int | None,
     "isSelf": bool,
     "maxTile": NotRequired[str | int | None],
@@ -1737,7 +1738,7 @@ SetReactionBody = TypedDict("SetReactionBody", {
 RedPacketClaimItem = TypedDict("RedPacketClaimItem", {
     "name": str,
     "avatarKey": str,
-    "amount": str | int,
+    "amount": int | Decimal | str,
     "mine": bool,
     "bestLuck": bool,
 })
@@ -1931,8 +1932,8 @@ NotificationItemBadge = TypedDict("NotificationItemBadge", {
 })
 
 NotificationItemWallet = TypedDict("NotificationItemWallet", {
-    "amount": str | int,
-    "balanceAfter": str | int,
+    "amount": int | Decimal | str,
+    "balanceAfter": int | Decimal | str,
     "description": str,
 })
 
@@ -2052,7 +2053,7 @@ SkinShopViewShards = TypedDict("SkinShopViewShards", {
 })
 
 SkinShopViewPendingDrawExpected = TypedDict("SkinShopViewPendingDrawExpected", {
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "cost": str | int,
     "legendaryRemaining": NotRequired[str | int | None],
     "mythicRemaining": NotRequired[str | int | None],
@@ -2062,7 +2063,7 @@ SkinShopViewPendingDraw = TypedDict("SkinShopViewPendingDraw", {
     "operationId": str,
     "kind": str,
     "cost": str | int,
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "prizes": list[SkinShopViewGiftPoolItem],
     "refund": NotRequired[str | int],
     "expected": NotRequired[SkinShopViewPendingDrawExpected | None],
@@ -2073,7 +2074,7 @@ SkinShopViewPendingDraw = TypedDict("SkinShopViewPendingDraw", {
 })
 
 SkinShopView = TypedDict("SkinShopView", {
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "wardrobe": ChatBubbleWardrobe,
     "rates": SkinShopViewRates,
     "giftPool": list[SkinShopViewGiftPoolItem],
@@ -2099,7 +2100,7 @@ SkinShopReceipt = TypedDict("SkinShopReceipt", {
     "operationId": str,
     "kind": str,
     "cost": str | int,
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "prizes": list[SkinShopViewGiftPoolItem],
     "refund": NotRequired[str | int],
     "expected": NotRequired[SkinShopViewPendingDrawExpected | None],
@@ -2120,7 +2121,7 @@ SkinGiftReceipt = TypedDict("SkinGiftReceipt", {
     "drawOperationId": str,
     "exchange": list[str | int],
     "credit": str | int,
-    "balance": str | int,
+    "balance": int | Decimal | str,
 })
 
 SkinDrawHistoryItem = TypedDict("SkinDrawHistoryItem", {
@@ -2193,7 +2194,7 @@ ScratchOverviewPendingTicket = TypedDict("ScratchOverviewPendingTicket", {
     "imagePath": str,
     "price": str | int,
     "reward": str | int,
-    "balanceAfter": str | int,
+    "balanceAfter": int | Decimal | str,
     "layout": ScratchOverviewPendingTicketLayout,
     "isRevealed": bool,
     "purchasedAt": str,
@@ -2222,7 +2223,7 @@ ScratchGameDefinition = TypedDict("ScratchGameDefinition", {
 })
 
 ScratchOverview = TypedDict("ScratchOverview", {
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "pendingTicket": ScratchOverviewPendingTicket | None,
     "purchasableGameTypes": list[Literal[0, 1, 2, 3, 4, 5]],
     "games": list[ScratchGameDefinition],
@@ -2235,7 +2236,7 @@ ScratchTicketPageItem = TypedDict("ScratchTicketPageItem", {
     "thumbnailPath": str,
     "price": str | int,
     "reward": str | int,
-    "balanceAfter": str | int,
+    "balanceAfter": int | Decimal | str,
     "isRevealed": bool,
     "purchasedAt": str,
     "revealedAt": str | None,
@@ -2268,7 +2269,7 @@ ScratchPurchaseResultTicket = TypedDict("ScratchPurchaseResultTicket", {
     "imagePath": str,
     "price": str | int,
     "reward": str | int,
-    "balanceAfter": str | int,
+    "balanceAfter": int | Decimal | str,
     "layout": ScratchPurchaseResultTicketLayout,
     "isRevealed": bool,
     "purchasedAt": str,
@@ -2278,7 +2279,7 @@ ScratchPurchaseResultTicket = TypedDict("ScratchPurchaseResultTicket", {
 ScratchPurchaseResult = TypedDict("ScratchPurchaseResult", {
     "succeeded": bool,
     "error": str | None,
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "ticket": ScratchPurchaseResultTicket | None,
     "alreadyProcessed": NotRequired[bool],
 })
@@ -2297,7 +2298,7 @@ ScratchTicketItem = TypedDict("ScratchTicketItem", {
     "imagePath": str,
     "price": str | int,
     "reward": str | int,
-    "balanceAfter": str | int,
+    "balanceAfter": int | Decimal | str,
     "layout": ScratchTicketItemLayout,
     "isRevealed": bool,
     "purchasedAt": str,
@@ -2318,7 +2319,7 @@ ScratchRevealResultTicket = TypedDict("ScratchRevealResultTicket", {
     "imagePath": str,
     "price": str | int,
     "reward": str | int,
-    "balanceAfter": str | int,
+    "balanceAfter": int | Decimal | str,
     "layout": ScratchRevealResultTicketLayout,
     "isRevealed": bool,
     "purchasedAt": str,
@@ -2328,7 +2329,7 @@ ScratchRevealResultTicket = TypedDict("ScratchRevealResultTicket", {
 ScratchRevealResult = TypedDict("ScratchRevealResult", {
     "succeeded": bool,
     "error": str | None,
-    "balance": str | int,
+    "balance": int | Decimal | str,
     "ticket": ScratchRevealResultTicket | None,
     "alreadyProcessed": NotRequired[bool],
     "badge": NotRequired[FarmResultBadge | None],

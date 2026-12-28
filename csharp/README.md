@@ -1,5 +1,7 @@
 # Hola C# SDK
 
+SDK 2.5.0 支持 0.01 果果。金额单位仍为果果，原整数订单不必转换。小数用 `decimal`。可用 `await app.Payments.CreateExactAsync(orderNo, 0.01m, "活动报名")` 开单，随后使用 `GetExactAsync` 或 `GetManyExactAsync` 核对。流水读取 ExactAmount、ExactBalanceAfter，报价读取 ExactPrice。整数入口读取小数会抛出 InvalidDataException。站点开放前继续使用整数。发货前用原单号、原金额和用途核对，遇到无法识别的金额保留待核对记录。
+
 适用于 .NET 8 及以上版本，无第三方依赖。个人 API 令牌可访问获准的 `personalToken` 接口。桌面应用可用 `HolaPlatform` 连接 Windows 上的 Hola Chat。SDK 不接收账号密码或网站 Cookie。
 
 ## 选择入口
@@ -10,7 +12,7 @@ Windows 桌面应用使用 `HolaPlatform` 登录、存档、分享和请求内�
 | --- | --- | --- |
 | 打开会话 | `await app.Chats.OpenAsync(chatId)` | `await app.Api.Conversations.GetSummaryAsync(chatId)` |
 | 核对收款 | `await app.Payments.GetAsync(orderNo, expectedAmount: 10)` | `await app.Api.Collections.GetOrderAsync(orderNo)` |
-| 今天的收支 | `await app.Wallet.TodayAsync()` | `await app.Api.Wallet.GetStatementPageAsync(day, day, take: 1)` |
+| 今天的收支 | `await app.Wallet.TodayExactAsync()` | `await app.Api.Wallet.GetStatementPageAsync(day, day, take: 1)` |
 
 ## 版本与升级
 
@@ -29,7 +31,7 @@ Windows 桌面应用使用 `HolaPlatform` 登录、存档、分享和请求内�
 从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载对应版本的 NuGet 包，保存到应用项目旁的 `packages/` 目录。在应用项目目录中运行以下命令，项目名和版本号请换成实际值。
 
 ```sh
-dotnet add MyApp.csproj package Hola.Sdk --version 2.4.0 --source ../packages
+dotnet add MyApp.csproj package Hola.Sdk --version 2.5.0 --source ../packages
 ```
 
 也可改用[稳定版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，解压后将 `hola-sdk-release/` 与应用项目目录并列，添加项目引用。
@@ -190,14 +192,14 @@ if (await platform.Dlc.IsOwnedAsync("island"))
 
 ```cs
 var product = await platform.Store.GetAsync("star_train");
-Console.WriteLine($"{product.Name} {product.Kind} {product.Price}");
+Console.WriteLine($"{product.Name} {product.Kind} {product.ExactPrice}");
 
 async Task<StoreReceipt?> BuyAfterClickAsync(StoreProduct quote,
-    Func<string, string, string, int, Task> savePending)
+    Func<string, string, string, decimal, Task> savePending)
 {
     var op = Guid.NewGuid().ToString("N");
     // 由应用提供持久化函数。记录当前站点、账号、应用、操作编号和原报价。
-    await savePending(op, quote.Sku, quote.Revision, quote.Price);
+    await savePending(op, quote.Sku, quote.Revision, quote.ExactPrice);
     var result = await platform.Store.PurchaseAsync(quote, operationId: op);
     return result.Paid ? result.Receipt : null;
 }
@@ -229,7 +231,7 @@ var client = app.Api;
 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 try
 {
-    long balance = await app.Wallet.BalanceAsync(deadline.Token);
+    decimal balance = await app.Wallet.BalanceExactAsync(deadline.Token);
     Console.WriteLine(balance);
 }
 catch (HolaApiException ex)
@@ -294,7 +296,7 @@ foreach (var seed in inventory.Seeds)
 
 ### 查账、收款和通知
 
-- `await app.Wallet.BalanceAsync()` 使用新版站点的余额专用接口。用 `var today = await app.Wallet.TodayAsync()` 读取当天合计，`today.Income` 为收入、`today.Expense` 为正数支出。`await foreach (var item in app.Wallet.StatementAsync(days: 7))` 按北京时间读取含今天在内的七天账单，自动沿用首页快照，每次最多取 100 条。
+- `await app.Wallet.BalanceExactAsync()` 使用新版站点的余额专用接口。用 `var today = await app.Wallet.TodayExactAsync()` 读取当天合计，`today.Income` 为收入、`today.Expense` 为正数支出。`await foreach (var item in app.Wallet.StatementAsync(days: 7))` 按北京时间读取含今天在内的七天账单，自动沿用首页快照，每次最多取 100 条。
 - 保存业务订单号、金额和用途后，用 `var order = await app.Payments.CreateAsync(orderNo, 10, "活动报名")` 开单。仅待付时 `order.PaymentUrl` 可用。用 `var result = await order.WaitAsync(adaptive: true)` 核对结果。等待上限默认 60 秒，可选的渐进轮询在第 10 秒和第 30 秒将间隔从 2 秒调至 4 秒和 6 秒，每次上下浮动最多 10%。超时后可用 `await app.Payments.GetAsync(orderNo, expectedAmount: 10)` 查回原订单。**仅当 `result.IsPaid` 为真时按订单号去重交付。**
 - 多单核对可用 `var orders = await app.Payments.GetManyAsync(new Dictionary<string, long> { ["A1"] = 10, ["B2"] = 20 })`。每次 1～20 笔，键为原始订单号，值为预期金额。可通过 `orders["A1"].IsPaid` 判断状态。缺单、重复或金额不符会抛出异常，保留原单号再核对。每次只查询一次，不自动轮询。
 - `await foreach (var notice in app.Notifications.UnreadAsync(channel: "farm"))` 逐页读取未读通知。处理成功后在循环内调用 `await notice.MarkAsReadAsync()`，SDK 会在翻页时扣除已确认的条目。列表会随其他客户端的读写而变化。`await app.Notifications.MuteAsync("farm")` 开启免打扰，传入 `muted: false` 恢复。

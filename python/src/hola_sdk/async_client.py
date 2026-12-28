@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from collections.abc import AsyncIterator
 from functools import cached_property
 from typing import Self
@@ -39,7 +40,7 @@ class AsyncCollections(_AsyncResource[_sync.Collections]):
         return self._sync.get_payment_url(order)
 
 
-    async def wait_for_payment(self, order_no: str, *, expected_amount: int, timeout: float = 60,
+    async def wait_for_payment(self, order_no: str, *, expected_amount: int | Decimal, timeout: float = 60,
                                poll_interval: float = 2) -> models.CollectionOrderView:
         """按原单号和金额核对，等待期间不占用工作线程。"""
         return await _wait_async(self._sync.get_order, order_no, expected_amount, timeout, poll_interval)

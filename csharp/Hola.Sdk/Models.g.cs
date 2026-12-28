@@ -325,7 +325,10 @@ public sealed class BistroHome
     public required DateOnly Day { get; init; }
     /// <summary>当前果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>当天十位常客中的三位，每人只点一道喜欢的菜，可能有一位额外稀客。跨日未上菜的桌次排在最前。</summary>
     [JsonPropertyName("tickets")]
     public required BistroHomeTicketsItem[] Tickets { get; init; }
@@ -359,6 +362,71 @@ public sealed class BistroHome
     [JsonPropertyName("rareRegistered")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? RareRegistered { get; init; }
+}
+
+internal sealed class BistroHomeWire : IFruitWire<BistroHome, BistroHomeWire>
+{
+    [JsonPropertyName("serverUtc")]
+    public required DateTimeOffset ServerUtc { get; init; }
+    [JsonPropertyName("day")]
+    public required DateOnly Day { get; init; }
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("tickets")]
+    public required BistroHomeTicketsItem[] Tickets { get; init; }
+    [JsonPropertyName("dishes")]
+    public required BistroHomeDishesItem[] Dishes { get; init; }
+    [JsonPropertyName("unlocked")]
+    public required string[] Unlocked { get; init; }
+    [JsonPropertyName("openingGift")]
+    public required bool OpeningGift { get; init; }
+    [JsonPropertyName("skill")]
+    public required BistroHomeSkill Skill { get; init; }
+    [JsonPropertyName("heat")]
+    public required BistroHomeHeat? Heat { get; init; }
+    [JsonPropertyName("memories")]
+    public required BistroHomeMemoriesItem[] Memories { get; init; }
+    [JsonPropertyName("play")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BistroHomePlay? Play { get; init; }
+    [JsonPropertyName("scripts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BistroHomeScriptsItem[]? Scripts { get; init; }
+    [JsonPropertyName("rareRegistered")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RareRegistered { get; init; }
+    public BistroHome Read() => new()
+    {
+        ServerUtc = ServerUtc,
+        Day = Day,
+        Balance = default, ExactBalance = Balance,
+        Tickets = Tickets,
+        Dishes = Dishes,
+        Unlocked = Unlocked,
+        OpeningGift = OpeningGift,
+        Skill = Skill,
+        Heat = Heat,
+        Memories = Memories,
+        Play = Play,
+        Scripts = Scripts,
+        RareRegistered = RareRegistered,
+    };
+    public static BistroHomeWire From(BistroHome value) => new()
+    {
+        ServerUtc = value.ServerUtc,
+        Day = value.Day,
+        Balance = value.ExactBalance,
+        Tickets = value.Tickets,
+        Dishes = value.Dishes,
+        Unlocked = value.Unlocked,
+        OpeningGift = value.OpeningGift,
+        Skill = value.Skill,
+        Heat = value.Heat,
+        Memories = value.Memories,
+        Play = value.Play,
+        Scripts = value.Scripts,
+        RareRegistered = value.RareRegistered,
+    };
 }
 
 /// <summary>BistroHomeDishesItem</summary>
@@ -942,9 +1010,9 @@ internal sealed class CollectionOrderRequest
     /// <summary>开发者自定订单号，1～64 位 ASCII 字母、数字、下划线或短横线，区分大小写，不去空白。每个收款账号独立去重，同号重试须保持金额及去除首尾空白后的用途一致。</summary>
     [JsonPropertyName("orderNo")]
     public required string OrderNo { get; init; }
-    /// <summary>用户确认支付的果果数，1～1,000,000 的整数。</summary>
+    /// <summary>用户确认支付的果果数，0.01～1,000,000，最多两位小数。</summary>
     [JsonPropertyName("amount")]
-    public required long Amount { get; init; }
+    public required decimal Amount { get; init; }
     /// <summary>收款用途，去除首尾空白后 1～80 个字符，不含控制字符。</summary>
     [JsonPropertyName("purpose")]
     public required string Purpose { get; init; }
@@ -959,9 +1027,12 @@ public sealed class CollectionOrderView
     /// <summary>服务端随机生成的 32 位小写十六进制收款码，逐字匹配。</summary>
     [JsonPropertyName("code")]
     public required string Code { get; init; }
-    /// <summary>用户确认支付的果果数，1～1,000,000 的整数。</summary>
+    /// <summary>用户确认支付的果果数，0.01～1,000,000，最多两位小数。</summary>
     [JsonPropertyName("amount")]
-    public required long Amount { get; init; }
+    public required long Amount { get => FruitAmounts.Whole(ExactAmount); init => ExactAmount = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactAmount { get; init; }
     /// <summary>收款用途，去除首尾空白后 1～80 个字符，不含控制字符。</summary>
     [JsonPropertyName("purpose")]
     public required string Purpose { get; init; }
@@ -983,6 +1054,56 @@ public sealed class CollectionOrderView
     /// <summary>支付完成时间，UTC，未支付时为 null。</summary>
     [JsonPropertyName("paidAt")]
     public required DateTimeOffset? PaidAt { get; init; }
+}
+
+internal sealed class CollectionOrderViewWire : IFruitWire<CollectionOrderView, CollectionOrderViewWire>
+{
+    [JsonPropertyName("orderNo")]
+    public required string OrderNo { get; init; }
+    [JsonPropertyName("code")]
+    public required string Code { get; init; }
+    [JsonPropertyName("amount")]
+    public required decimal Amount { get; init; }
+    [JsonPropertyName("purpose")]
+    public required string Purpose { get; init; }
+    [JsonPropertyName("recipientId")]
+    public required string RecipientId { get; init; }
+    [JsonPropertyName("recipientName")]
+    public required string RecipientName { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required DateTimeOffset CreatedAt { get; init; }
+    [JsonPropertyName("expiresAt")]
+    public required DateTimeOffset ExpiresAt { get; init; }
+    [JsonPropertyName("paidAt")]
+    public required DateTimeOffset? PaidAt { get; init; }
+    public CollectionOrderView Read() => new()
+    {
+        OrderNo = OrderNo,
+        Code = Code,
+        Amount = default, ExactAmount = Amount,
+        Purpose = Purpose,
+        RecipientId = RecipientId,
+        RecipientName = RecipientName,
+        Status = Status,
+        CreatedAt = CreatedAt,
+        ExpiresAt = ExpiresAt,
+        PaidAt = PaidAt,
+    };
+    public static CollectionOrderViewWire From(CollectionOrderView value) => new()
+    {
+        OrderNo = value.OrderNo,
+        Code = value.Code,
+        Amount = value.ExactAmount,
+        Purpose = value.Purpose,
+        RecipientId = value.RecipientId,
+        RecipientName = value.RecipientName,
+        Status = value.Status,
+        CreatedAt = value.CreatedAt,
+        ExpiresAt = value.ExpiresAt,
+        PaidAt = value.PaidAt,
+    };
 }
 
 /// <summary>CollectionResult</summary>
@@ -1209,7 +1330,10 @@ public sealed class DailyCultivationResult
     public required long ConsecutiveDays { get; init; }
     /// <summary>操作完成后的果果余额，可直接更新钱包。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>操作未完成的原因。</summary>
     [JsonPropertyName("error")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -1218,6 +1342,54 @@ public sealed class DailyCultivationResult
     [JsonPropertyName("reward")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Reward { get; init; }
+}
+
+internal sealed class DailyCultivationResultWire : IFruitWire<DailyCultivationResult, DailyCultivationResultWire>
+{
+    [JsonPropertyName("succeeded")]
+    public required bool Succeeded { get; init; }
+    [JsonPropertyName("alreadyCultivated")]
+    public required bool AlreadyCultivated { get; init; }
+    [JsonPropertyName("dailyReward")]
+    public required long DailyReward { get; init; }
+    [JsonPropertyName("weeklyBonus")]
+    public required long WeeklyBonus { get; init; }
+    [JsonPropertyName("monthlyBonus")]
+    public required long MonthlyBonus { get; init; }
+    [JsonPropertyName("consecutiveDays")]
+    public required long ConsecutiveDays { get; init; }
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Error { get; init; }
+    [JsonPropertyName("reward")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Reward { get; init; }
+    public DailyCultivationResult Read() => new()
+    {
+        Succeeded = Succeeded,
+        AlreadyCultivated = AlreadyCultivated,
+        DailyReward = DailyReward,
+        WeeklyBonus = WeeklyBonus,
+        MonthlyBonus = MonthlyBonus,
+        ConsecutiveDays = ConsecutiveDays,
+        Balance = default, ExactBalance = Balance,
+        Error = Error,
+        Reward = Reward,
+    };
+    public static DailyCultivationResultWire From(DailyCultivationResult value) => new()
+    {
+        Succeeded = value.Succeeded,
+        AlreadyCultivated = value.AlreadyCultivated,
+        DailyReward = value.DailyReward,
+        WeeklyBonus = value.WeeklyBonus,
+        MonthlyBonus = value.MonthlyBonus,
+        ConsecutiveDays = value.ConsecutiveDays,
+        Balance = value.ExactBalance,
+        Error = value.Error,
+        Reward = value.Reward,
+    };
 }
 
 /// <summary>DeliverMessageRequest</summary>
@@ -1330,7 +1502,44 @@ public sealed class DrawingHeartbeat
     public required string[] Online { get; init; }
     /// <summary>当前玩家可见的果果余额，未附带时为 null。</summary>
     [JsonPropertyName("balance")]
-    public required long? Balance { get; init; }
+    public required long? Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal? ExactBalance { get; init; }
+}
+
+internal sealed class DrawingHeartbeatWire : IFruitWire<DrawingHeartbeat, DrawingHeartbeatWire>
+{
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("canvasId")]
+    public required string? CanvasId { get; init; }
+    [JsonPropertyName("canvasRevision")]
+    public required long CanvasRevision { get; init; }
+    [JsonPropertyName("serverUtc")]
+    public required DateTimeOffset ServerUtc { get; init; }
+    [JsonPropertyName("online")]
+    public required string[] Online { get; init; }
+    [JsonPropertyName("balance")]
+    public required decimal? Balance { get; init; }
+    public DrawingHeartbeat Read() => new()
+    {
+        Revision = Revision,
+        CanvasId = CanvasId,
+        CanvasRevision = CanvasRevision,
+        ServerUtc = ServerUtc,
+        Online = Online,
+        Balance = default, ExactBalance = Balance,
+    };
+    public static DrawingHeartbeatWire From(DrawingHeartbeat value) => new()
+    {
+        Revision = value.Revision,
+        CanvasId = value.CanvasId,
+        CanvasRevision = value.CanvasRevision,
+        ServerUtc = value.ServerUtc,
+        Online = value.Online,
+        Balance = value.ExactBalance,
+    };
 }
 
 /// <summary>DrawingInkRequest</summary>
@@ -1564,7 +1773,10 @@ public sealed class DrawingRoomView
     public required bool ChoicesRefreshed { get; init; }
     /// <summary>当前玩家的果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>房间被关闭时的原因。</summary>
     [JsonPropertyName("closedReason")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -1573,6 +1785,162 @@ public sealed class DrawingRoomView
     [JsonPropertyName("stellarDrop")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DrawingRoomViewStellarDrop? StellarDrop { get; init; }
+}
+
+internal sealed class DrawingRoomViewWire : IFruitWire<DrawingRoomView, DrawingRoomViewWire>
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("mode")]
+    public required string Mode { get; init; }
+    [JsonPropertyName("hostId")]
+    public required string HostId { get; init; }
+    [JsonPropertyName("phase")]
+    public required string Phase { get; init; }
+    [JsonPropertyName("phaseId")]
+    public required string PhaseId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("serverUtc")]
+    public required DateTimeOffset ServerUtc { get; init; }
+    [JsonPropertyName("deadlineUtc")]
+    public required DateTimeOffset? DeadlineUtc { get; init; }
+    [JsonPropertyName("drawingSeconds")]
+    public required long DrawingSeconds { get; init; }
+    [JsonPropertyName("rounds")]
+    public required long Rounds { get; init; }
+    [JsonPropertyName("round")]
+    public required long Round { get; init; }
+    [JsonPropertyName("turn")]
+    public required long Turn { get; init; }
+    [JsonPropertyName("totalTurns")]
+    public required long TotalTurns { get; init; }
+    [JsonPropertyName("drawerId")]
+    public required string? DrawerId { get; init; }
+    [JsonPropertyName("players")]
+    public required DrawingRoomViewPlayersItem[] Players { get; init; }
+    [JsonPropertyName("choices")]
+    public required string[] Choices { get; init; }
+    [JsonPropertyName("prompt")]
+    public required string? Prompt { get; init; }
+    [JsonPropertyName("wordLength")]
+    public required long WordLength { get; init; }
+    [JsonPropertyName("canDraw")]
+    public required bool CanDraw { get; init; }
+    [JsonPropertyName("canGuess")]
+    public required bool CanGuess { get; init; }
+    [JsonPropertyName("submitted")]
+    public required bool Submitted { get; init; }
+    [JsonPropertyName("canvasId")]
+    public required string? CanvasId { get; init; }
+    [JsonPropertyName("previousCanvasId")]
+    public required string? PreviousCanvasId { get; init; }
+    [JsonPropertyName("chat")]
+    public required DrawingRoomViewChatItem[] Chat { get; init; }
+    [JsonPropertyName("albums")]
+    public required DrawingRoomViewAlbumsItem[] Albums { get; init; }
+    [JsonPropertyName("wordPack")]
+    public required string WordPack { get; init; }
+    [JsonPropertyName("difficulty")]
+    public required string Difficulty { get; init; }
+    [JsonPropertyName("wordPackName")]
+    public required string WordPackName { get; init; }
+    [JsonPropertyName("difficultyName")]
+    public required string DifficultyName { get; init; }
+    [JsonPropertyName("refreshCost")]
+    public required long RefreshCost { get; init; }
+    [JsonPropertyName("canRefreshChoices")]
+    public required bool CanRefreshChoices { get; init; }
+    [JsonPropertyName("choicesRefreshed")]
+    public required bool ChoicesRefreshed { get; init; }
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("closedReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ClosedReason { get; init; }
+    [JsonPropertyName("stellarDrop")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DrawingRoomViewStellarDrop? StellarDrop { get; init; }
+    public DrawingRoomView Read() => new()
+    {
+        Id = Id,
+        Name = Name,
+        Mode = Mode,
+        HostId = HostId,
+        Phase = Phase,
+        PhaseId = PhaseId,
+        Revision = Revision,
+        ServerUtc = ServerUtc,
+        DeadlineUtc = DeadlineUtc,
+        DrawingSeconds = DrawingSeconds,
+        Rounds = Rounds,
+        Round = Round,
+        Turn = Turn,
+        TotalTurns = TotalTurns,
+        DrawerId = DrawerId,
+        Players = Players,
+        Choices = Choices,
+        Prompt = Prompt,
+        WordLength = WordLength,
+        CanDraw = CanDraw,
+        CanGuess = CanGuess,
+        Submitted = Submitted,
+        CanvasId = CanvasId,
+        PreviousCanvasId = PreviousCanvasId,
+        Chat = Chat,
+        Albums = Albums,
+        WordPack = WordPack,
+        Difficulty = Difficulty,
+        WordPackName = WordPackName,
+        DifficultyName = DifficultyName,
+        RefreshCost = RefreshCost,
+        CanRefreshChoices = CanRefreshChoices,
+        ChoicesRefreshed = ChoicesRefreshed,
+        Balance = default, ExactBalance = Balance,
+        ClosedReason = ClosedReason,
+        StellarDrop = StellarDrop,
+    };
+    public static DrawingRoomViewWire From(DrawingRoomView value) => new()
+    {
+        Id = value.Id,
+        Name = value.Name,
+        Mode = value.Mode,
+        HostId = value.HostId,
+        Phase = value.Phase,
+        PhaseId = value.PhaseId,
+        Revision = value.Revision,
+        ServerUtc = value.ServerUtc,
+        DeadlineUtc = value.DeadlineUtc,
+        DrawingSeconds = value.DrawingSeconds,
+        Rounds = value.Rounds,
+        Round = value.Round,
+        Turn = value.Turn,
+        TotalTurns = value.TotalTurns,
+        DrawerId = value.DrawerId,
+        Players = value.Players,
+        Choices = value.Choices,
+        Prompt = value.Prompt,
+        WordLength = value.WordLength,
+        CanDraw = value.CanDraw,
+        CanGuess = value.CanGuess,
+        Submitted = value.Submitted,
+        CanvasId = value.CanvasId,
+        PreviousCanvasId = value.PreviousCanvasId,
+        Chat = value.Chat,
+        Albums = value.Albums,
+        WordPack = value.WordPack,
+        Difficulty = value.Difficulty,
+        WordPackName = value.WordPackName,
+        DifficultyName = value.DifficultyName,
+        RefreshCost = value.RefreshCost,
+        CanRefreshChoices = value.CanRefreshChoices,
+        ChoicesRefreshed = value.ChoicesRefreshed,
+        Balance = value.ExactBalance,
+        ClosedReason = value.ClosedReason,
+        StellarDrop = value.StellarDrop,
+    };
 }
 
 /// <summary>DrawingRoomViewAlbumsItem</summary>
@@ -2710,7 +3078,10 @@ public sealed class FarmResult
     /// <summary>成功结算返回的果果余额。失败时请保留原余额。</summary>
     [JsonPropertyName("balance")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public long? Balance { get; init; }
+    public long? Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal? ExactBalance { get; init; }
     /// <summary>Harvest 只统计收成数量。CollectBreeding 只统计新增种子数（0 或 1），均另归还 1 颗原种。其他动作按对应单位统计。</summary>
     [JsonPropertyName("quantity")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -2763,6 +3134,94 @@ public sealed class FarmResult
     [JsonPropertyName("retryable")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Retryable { get; init; }
+}
+
+internal sealed class FarmResultWire : IFruitWire<FarmResult, FarmResultWire>
+{
+    [JsonPropertyName("succeeded")]
+    public required bool Succeeded { get; init; }
+    [JsonPropertyName("message")]
+    public required string Message { get; init; }
+    [JsonPropertyName("balance")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Balance { get; init; }
+    [JsonPropertyName("quantity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Quantity { get; init; }
+    [JsonPropertyName("profit")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Profit { get; init; }
+    [JsonPropertyName("caught")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Caught { get; init; }
+    [JsonPropertyName("alreadyProcessed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AlreadyProcessed { get; init; }
+    [JsonPropertyName("badge")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmResultBadge? Badge { get; init; }
+    [JsonPropertyName("seedBatchId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SeedBatchId { get; init; }
+    [JsonPropertyName("breedingJob")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmResultBreedingJob? BreedingJob { get; init; }
+    [JsonPropertyName("seedDrops")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmResultSeedDropsItem[]? SeedDrops { get; init; }
+    [JsonPropertyName("saleAmount")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? SaleAmount { get; init; }
+    [JsonPropertyName("orderReceipt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmResultOrderReceipt? OrderReceipt { get; init; }
+    [JsonPropertyName("replacementOrderId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReplacementOrderId { get; init; }
+    [JsonPropertyName("layoutReceipt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmResultLayoutReceipt? LayoutReceipt { get; init; }
+    [JsonPropertyName("retryable")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Retryable { get; init; }
+    public FarmResult Read() => new()
+    {
+        Succeeded = Succeeded,
+        Message = Message,
+        Balance = default, ExactBalance = Balance,
+        Quantity = Quantity,
+        Profit = Profit,
+        Caught = Caught,
+        AlreadyProcessed = AlreadyProcessed,
+        Badge = Badge,
+        SeedBatchId = SeedBatchId,
+        BreedingJob = BreedingJob,
+        SeedDrops = SeedDrops,
+        SaleAmount = SaleAmount,
+        OrderReceipt = OrderReceipt,
+        ReplacementOrderId = ReplacementOrderId,
+        LayoutReceipt = LayoutReceipt,
+        Retryable = Retryable,
+    };
+    public static FarmResultWire From(FarmResult value) => new()
+    {
+        Succeeded = value.Succeeded,
+        Message = value.Message,
+        Balance = value.ExactBalance,
+        Quantity = value.Quantity,
+        Profit = value.Profit,
+        Caught = value.Caught,
+        AlreadyProcessed = value.AlreadyProcessed,
+        Badge = value.Badge,
+        SeedBatchId = value.SeedBatchId,
+        BreedingJob = value.BreedingJob,
+        SeedDrops = value.SeedDrops,
+        SaleAmount = value.SaleAmount,
+        OrderReceipt = value.OrderReceipt,
+        ReplacementOrderId = value.ReplacementOrderId,
+        LayoutReceipt = value.LayoutReceipt,
+        Retryable = value.Retryable,
+    };
 }
 
 /// <summary>本次获得的勋章，未获得时为空。</summary>
@@ -3026,7 +3485,10 @@ public sealed class FarmSnapshot
     public required long? NextLevelExperience { get; init; }
     /// <summary>自己农场的果果余额，串门时可能为 null。</summary>
     [JsonPropertyName("balance")]
-    public required long? Balance { get; init; }
+    public required long? Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal? ExactBalance { get; init; }
     /// <summary>新手保护结束的 UTC 时间。</summary>
     [JsonPropertyName("protectionUntilUtc")]
     public required DateTimeOffset? ProtectionUntilUtc { get; init; }
@@ -3068,6 +3530,114 @@ public sealed class FarmSnapshot
     [JsonPropertyName("layout")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FarmSnapshotLayout? Layout { get; init; }
+}
+
+internal sealed class FarmSnapshotWire : IFruitWire<FarmSnapshot, FarmSnapshotWire>
+{
+    [JsonPropertyName("serverUtc")]
+    public required DateTimeOffset ServerUtc { get; init; }
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("rules")]
+    public required FarmSnapshotRules Rules { get; init; }
+    [JsonPropertyName("opened")]
+    public required bool Opened { get; init; }
+    [JsonPropertyName("isOwner")]
+    public required bool IsOwner { get; init; }
+    [JsonPropertyName("ownerId")]
+    public required string? OwnerId { get; init; }
+    [JsonPropertyName("ownerName")]
+    public required string OwnerName { get; init; }
+    [JsonPropertyName("level")]
+    public required long Level { get; init; }
+    [JsonPropertyName("experience")]
+    public required long Experience { get; init; }
+    [JsonPropertyName("nextLevelExperience")]
+    public required long? NextLevelExperience { get; init; }
+    [JsonPropertyName("balance")]
+    public required decimal? Balance { get; init; }
+    [JsonPropertyName("protectionUntilUtc")]
+    public required DateTimeOffset? ProtectionUntilUtc { get; init; }
+    [JsonPropertyName("dogLevel")]
+    public required long DogLevel { get; init; }
+    [JsonPropertyName("dogFedUntilUtc")]
+    public required DateTimeOffset? DogFedUntilUtc { get; init; }
+    [JsonPropertyName("dogCatchPercent")]
+    public required long DogCatchPercent { get; init; }
+    [JsonPropertyName("dailyTheftAttempts")]
+    public required long DailyTheftAttempts { get; init; }
+    [JsonPropertyName("dailyTheftValue")]
+    public required long DailyTheftValue { get; init; }
+    [JsonPropertyName("following")]
+    public required bool Following { get; init; }
+    [JsonPropertyName("plots")]
+    public required FarmSnapshotPlotsItem[] Plots { get; init; }
+    [JsonPropertyName("seeds")]
+    public required FarmSnapshotSeedsItem[] Seeds { get; init; }
+    [JsonPropertyName("produce")]
+    public required FarmSnapshotProduceItem[] Produce { get; init; }
+    [JsonPropertyName("goldens")]
+    public required FarmSnapshotGoldensItem[] Goldens { get; init; }
+    [JsonPropertyName("breedingRoom")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmSnapshotBreedingRoom? BreedingRoom { get; init; }
+    [JsonPropertyName("layout")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmSnapshotLayout? Layout { get; init; }
+    public FarmSnapshot Read() => new()
+    {
+        ServerUtc = ServerUtc,
+        Version = Version,
+        Rules = Rules,
+        Opened = Opened,
+        IsOwner = IsOwner,
+        OwnerId = OwnerId,
+        OwnerName = OwnerName,
+        Level = Level,
+        Experience = Experience,
+        NextLevelExperience = NextLevelExperience,
+        Balance = default, ExactBalance = Balance,
+        ProtectionUntilUtc = ProtectionUntilUtc,
+        DogLevel = DogLevel,
+        DogFedUntilUtc = DogFedUntilUtc,
+        DogCatchPercent = DogCatchPercent,
+        DailyTheftAttempts = DailyTheftAttempts,
+        DailyTheftValue = DailyTheftValue,
+        Following = Following,
+        Plots = Plots,
+        Seeds = Seeds,
+        Produce = Produce,
+        Goldens = Goldens,
+        BreedingRoom = BreedingRoom,
+        Layout = Layout,
+    };
+    public static FarmSnapshotWire From(FarmSnapshot value) => new()
+    {
+        ServerUtc = value.ServerUtc,
+        Version = value.Version,
+        Rules = value.Rules,
+        Opened = value.Opened,
+        IsOwner = value.IsOwner,
+        OwnerId = value.OwnerId,
+        OwnerName = value.OwnerName,
+        Level = value.Level,
+        Experience = value.Experience,
+        NextLevelExperience = value.NextLevelExperience,
+        Balance = value.ExactBalance,
+        ProtectionUntilUtc = value.ProtectionUntilUtc,
+        DogLevel = value.DogLevel,
+        DogFedUntilUtc = value.DogFedUntilUtc,
+        DogCatchPercent = value.DogCatchPercent,
+        DailyTheftAttempts = value.DailyTheftAttempts,
+        DailyTheftValue = value.DailyTheftValue,
+        Following = value.Following,
+        Plots = value.Plots,
+        Seeds = value.Seeds,
+        Produce = value.Produce,
+        Goldens = value.Goldens,
+        BreedingRoom = value.BreedingRoom,
+        Layout = value.Layout,
+    };
 }
 
 /// <summary>本人的育种室状态。农场未开通或拜访邻居时为 null。</summary>
@@ -3943,7 +4513,10 @@ public sealed class FishingHome
     public required DateTimeOffset? NextPatienceUtc { get; init; }
     /// <summary>当前账号的果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>垂钓规则、渔具和鱼种配置。</summary>
     [JsonPropertyName("rules")]
     public required FishingHomeRules Rules { get; init; }
@@ -3961,6 +4534,74 @@ public sealed class FishingHome
     [JsonPropertyName("specialBait")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FishingHomeSpecialBait? SpecialBait { get; init; }
+}
+
+internal sealed class FishingHomeWire : IFruitWire<FishingHome, FishingHomeWire>
+{
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("serverUtc")]
+    public required DateTimeOffset ServerUtc { get; init; }
+    [JsonPropertyName("level")]
+    public required long Level { get; init; }
+    [JsonPropertyName("experience")]
+    public required long Experience { get; init; }
+    [JsonPropertyName("nextExperience")]
+    public required long? NextExperience { get; init; }
+    [JsonPropertyName("rodLevel")]
+    public required long RodLevel { get; init; }
+    [JsonPropertyName("patience")]
+    public required long Patience { get; init; }
+    [JsonPropertyName("nextPatienceUtc")]
+    public required DateTimeOffset? NextPatienceUtc { get; init; }
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("rules")]
+    public required FishingHomeRules Rules { get; init; }
+    [JsonPropertyName("regions")]
+    public required FishingHomeRegionsItem[] Regions { get; init; }
+    [JsonPropertyName("session")]
+    public required FishingHomeSession? Session { get; init; }
+    [JsonPropertyName("giftStock")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, long>? GiftStock { get; init; }
+    [JsonPropertyName("specialBait")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FishingHomeSpecialBait? SpecialBait { get; init; }
+    public FishingHome Read() => new()
+    {
+        Version = Version,
+        ServerUtc = ServerUtc,
+        Level = Level,
+        Experience = Experience,
+        NextExperience = NextExperience,
+        RodLevel = RodLevel,
+        Patience = Patience,
+        NextPatienceUtc = NextPatienceUtc,
+        Balance = default, ExactBalance = Balance,
+        Rules = Rules,
+        Regions = Regions,
+        Session = Session,
+        GiftStock = GiftStock,
+        SpecialBait = SpecialBait,
+    };
+    public static FishingHomeWire From(FishingHome value) => new()
+    {
+        Version = value.Version,
+        ServerUtc = value.ServerUtc,
+        Level = value.Level,
+        Experience = value.Experience,
+        NextExperience = value.NextExperience,
+        RodLevel = value.RodLevel,
+        Patience = value.Patience,
+        NextPatienceUtc = value.NextPatienceUtc,
+        Balance = value.ExactBalance,
+        Rules = value.Rules,
+        Regions = value.Regions,
+        Session = value.Session,
+        GiftStock = value.GiftStock,
+        SpecialBait = value.SpecialBait,
+    };
 }
 
 /// <summary>FishingHomeRegionsItem</summary>
@@ -4533,7 +5174,10 @@ public sealed class FishingResult
     /// <summary>本次成功操作后的果果余额。</summary>
     [JsonPropertyName("balance")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public long? Balance { get; init; }
+    public long? Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal? ExactBalance { get; init; }
     /// <summary>同一操作编号是否已处理过，重试时不要重复结算。</summary>
     [JsonPropertyName("alreadyProcessed")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -4542,6 +5186,49 @@ public sealed class FishingResult
     [JsonPropertyName("badge")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FarmResultBadge? Badge { get; init; }
+}
+
+internal sealed class FishingResultWire : IFruitWire<FishingResult, FishingResultWire>
+{
+    [JsonPropertyName("succeeded")]
+    public required bool Succeeded { get; init; }
+    [JsonPropertyName("message")]
+    public required string Message { get; init; }
+    [JsonPropertyName("session")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FishingHomeSession? Session { get; init; }
+    [JsonPropertyName("catch")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FishingResultCatch? Catch { get; init; }
+    [JsonPropertyName("balance")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Balance { get; init; }
+    [JsonPropertyName("alreadyProcessed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AlreadyProcessed { get; init; }
+    [JsonPropertyName("badge")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmResultBadge? Badge { get; init; }
+    public FishingResult Read() => new()
+    {
+        Succeeded = Succeeded,
+        Message = Message,
+        Session = Session,
+        Catch = Catch,
+        Balance = default, ExactBalance = Balance,
+        AlreadyProcessed = AlreadyProcessed,
+        Badge = Badge,
+    };
+    public static FishingResultWire From(FishingResult value) => new()
+    {
+        Succeeded = value.Succeeded,
+        Message = value.Message,
+        Session = value.Session,
+        Catch = value.Catch,
+        Balance = value.ExactBalance,
+        AlreadyProcessed = value.AlreadyProcessed,
+        Badge = value.Badge,
+    };
 }
 
 /// <summary>入篓的渔获，非结算操作或未钓获时可为空。</summary>
@@ -4636,7 +5323,24 @@ public sealed class FruitBalance
 {
     /// <summary>当前账号可用的果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
+}
+
+internal sealed class FruitBalanceWire : IFruitWire<FruitBalance, FruitBalanceWire>
+{
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    public FruitBalance Read() => new()
+    {
+        Balance = default, ExactBalance = Balance,
+    };
+    public static FruitBalanceWire From(FruitBalance value) => new()
+    {
+        Balance = value.ExactBalance,
+    };
 }
 
 /// <summary>FruitStatement</summary>
@@ -4650,13 +5354,49 @@ public sealed class FruitStatement
     public required string? NextCursor { get; init; }
     /// <summary>所选日期内的收入合计，单位为果果。与明细方向和页码无关。</summary>
     [JsonPropertyName("income")]
-    public required long Income { get; init; }
+    public required long Income { get => FruitAmounts.Whole(ExactIncome); init => ExactIncome = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactIncome { get; init; }
     /// <summary>所选日期内的支出合计，以正数表示。不要逐页累加。</summary>
     [JsonPropertyName("expense")]
-    public required long Expense { get; init; }
+    public required long Expense { get => FruitAmounts.Whole(ExactExpense); init => ExactExpense = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactExpense { get; init; }
     /// <summary>本次查询的入账上限。翻页时作为字符串原样回传，避免转换为数字后丢失精度。</summary>
     [JsonPropertyName("snapshot")]
     public required string Snapshot { get; init; }
+}
+
+internal sealed class FruitStatementWire : IFruitWire<FruitStatement, FruitStatementWire>
+{
+    [JsonPropertyName("items")]
+    public required FruitTransaction[] Items { get; init; }
+    [JsonPropertyName("nextCursor")]
+    public required string? NextCursor { get; init; }
+    [JsonPropertyName("income")]
+    public required decimal Income { get; init; }
+    [JsonPropertyName("expense")]
+    public required decimal Expense { get; init; }
+    [JsonPropertyName("snapshot")]
+    public required string Snapshot { get; init; }
+    public FruitStatement Read() => new()
+    {
+        Items = Items,
+        NextCursor = NextCursor,
+        Income = default, ExactIncome = Income,
+        Expense = default, ExactExpense = Expense,
+        Snapshot = Snapshot,
+    };
+    public static FruitStatementWire From(FruitStatement value) => new()
+    {
+        Items = value.Items,
+        NextCursor = value.NextCursor,
+        Income = value.ExactIncome,
+        Expense = value.ExactExpense,
+        Snapshot = value.Snapshot,
+    };
 }
 
 /// <summary>FruitTransaction</summary>
@@ -4667,10 +5407,16 @@ public sealed class FruitTransaction
     public required string Id { get; init; }
     /// <summary>这笔变动的果果数量。收入为正，支出为负。</summary>
     [JsonPropertyName("amount")]
-    public required long Amount { get; init; }
+    public required long Amount { get => FruitAmounts.Whole(ExactAmount); init => ExactAmount = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactAmount { get; init; }
     /// <summary>本笔入账后的果果余额。</summary>
     [JsonPropertyName("balanceAfter")]
-    public required long BalanceAfter { get; init; }
+    public required long BalanceAfter { get => FruitAmounts.Whole(ExactBalanceAfter); init => ExactBalanceAfter = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalanceAfter { get; init; }
     /// <summary>产生这笔流水的业务来源标识。</summary>
     [JsonPropertyName("sourceApplication")]
     public required string SourceApplication { get; init; }
@@ -4689,12 +5435,58 @@ public sealed class FruitTransaction
     public string? SourceDisplayName { get; init; }
 }
 
+internal sealed class FruitTransactionWire : IFruitWire<FruitTransaction, FruitTransactionWire>
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("amount")]
+    public required decimal Amount { get; init; }
+    [JsonPropertyName("balanceAfter")]
+    public required decimal BalanceAfter { get; init; }
+    [JsonPropertyName("sourceApplication")]
+    public required string SourceApplication { get; init; }
+    [JsonPropertyName("externalOperationId")]
+    public required string ExternalOperationId { get; init; }
+    [JsonPropertyName("description")]
+    public required string Description { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required DateTimeOffset CreatedAt { get; init; }
+    [JsonPropertyName("sourceDisplayName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceDisplayName { get; init; }
+    public FruitTransaction Read() => new()
+    {
+        Id = Id,
+        Amount = default, ExactAmount = Amount,
+        BalanceAfter = default, ExactBalanceAfter = BalanceAfter,
+        SourceApplication = SourceApplication,
+        ExternalOperationId = ExternalOperationId,
+        Description = Description,
+        CreatedAt = CreatedAt,
+        SourceDisplayName = SourceDisplayName,
+    };
+    public static FruitTransactionWire From(FruitTransaction value) => new()
+    {
+        Id = value.Id,
+        Amount = value.ExactAmount,
+        BalanceAfter = value.ExactBalanceAfter,
+        SourceApplication = value.SourceApplication,
+        ExternalOperationId = value.ExternalOperationId,
+        Description = value.Description,
+        CreatedAt = value.CreatedAt,
+        SourceDisplayName = value.SourceDisplayName,
+    };
+}
+
 /// <summary>FruitWallet</summary>
 public sealed class FruitWallet
 {
     /// <summary>当前账号可用的果果总数。读取余额直接取此值，不能累加近期流水推算。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>今天是否已耕种、连续天数和当天奖励。</summary>
     [JsonPropertyName("cultivation")]
     public required FruitWalletCultivation Cultivation { get; init; }
@@ -4704,6 +5496,32 @@ public sealed class FruitWallet
     /// <summary>连续耕种奖励档位及周、月全勤规则。</summary>
     [JsonPropertyName("rules")]
     public required FruitWalletRules Rules { get; init; }
+}
+
+internal sealed class FruitWalletWire : IFruitWire<FruitWallet, FruitWalletWire>
+{
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("cultivation")]
+    public required FruitWalletCultivation Cultivation { get; init; }
+    [JsonPropertyName("transactions")]
+    public required FruitTransaction[] Transactions { get; init; }
+    [JsonPropertyName("rules")]
+    public required FruitWalletRules Rules { get; init; }
+    public FruitWallet Read() => new()
+    {
+        Balance = default, ExactBalance = Balance,
+        Cultivation = Cultivation,
+        Transactions = Transactions,
+        Rules = Rules,
+    };
+    public static FruitWalletWire From(FruitWallet value) => new()
+    {
+        Balance = value.ExactBalance,
+        Cultivation = value.Cultivation,
+        Transactions = value.Transactions,
+        Rules = value.Rules,
+    };
 }
 
 /// <summary>今天是否已耕种、连续天数和当天奖励。</summary>
@@ -4807,7 +5625,10 @@ public sealed class LeaderboardEntry
     public required string AvatarKey { get; init; }
     /// <summary>当前榜单的成绩。扫雷为向上取整的秒数，其他榜单按对应规则计分。</summary>
     [JsonPropertyName("score")]
-    public required long Score { get; init; }
+    public required long Score { get => FruitAmounts.Whole(ExactScore); init => ExactScore = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactScore { get; init; }
     /// <summary>服务端计算的名次，未上榜时为 null。并列时请使用该值。</summary>
     [JsonPropertyName("rank")]
     public required long? Rank { get; init; }
@@ -4822,6 +5643,50 @@ public sealed class LeaderboardEntry
     [JsonPropertyName("elapsedMilliseconds")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? ElapsedMilliseconds { get; init; }
+}
+
+internal sealed class LeaderboardEntryWire : IFruitWire<LeaderboardEntry, LeaderboardEntryWire>
+{
+    [JsonPropertyName("userId")]
+    public required string UserId { get; init; }
+    [JsonPropertyName("displayName")]
+    public required string DisplayName { get; init; }
+    [JsonPropertyName("avatarKey")]
+    public required string AvatarKey { get; init; }
+    [JsonPropertyName("score")]
+    public required decimal Score { get; init; }
+    [JsonPropertyName("rank")]
+    public required long? Rank { get; init; }
+    [JsonPropertyName("isSelf")]
+    public required bool IsSelf { get; init; }
+    [JsonPropertyName("maxTile")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? MaxTile { get; init; }
+    [JsonPropertyName("elapsedMilliseconds")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ElapsedMilliseconds { get; init; }
+    public LeaderboardEntry Read() => new()
+    {
+        UserId = UserId,
+        DisplayName = DisplayName,
+        AvatarKey = AvatarKey,
+        Score = default, ExactScore = Score,
+        Rank = Rank,
+        IsSelf = IsSelf,
+        MaxTile = MaxTile,
+        ElapsedMilliseconds = ElapsedMilliseconds,
+    };
+    public static LeaderboardEntryWire From(LeaderboardEntry value) => new()
+    {
+        UserId = value.UserId,
+        DisplayName = value.DisplayName,
+        AvatarKey = value.AvatarKey,
+        Score = value.ExactScore,
+        Rank = value.Rank,
+        IsSelf = value.IsSelf,
+        MaxTile = value.MaxTile,
+        ElapsedMilliseconds = value.ElapsedMilliseconds,
+    };
 }
 
 /// <summary>LeaderboardPage</summary>
@@ -5368,15 +6233,43 @@ public sealed class NotificationItemBadge
 /// <summary>可选的钱包流水详情。仅返回能与本人真实流水核对的记录。个人令牌还需 fruit 读取权限。无法核对或无权查看时为 null，旧版本可能缺少此字段。</summary>
 public sealed class NotificationItemWallet
 {
-    /// <summary>该笔果果变动的有符号整数。负数表示支出，正数表示收入或退款。</summary>
+    /// <summary>该笔果果变动的有符号金额。负数表示支出，正数表示收入或退款。</summary>
     [JsonPropertyName("amount")]
-    public required long Amount { get; init; }
+    public required long Amount { get => FruitAmounts.Whole(ExactAmount); init => ExactAmount = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactAmount { get; init; }
     /// <summary>该笔流水入账后的果果余额，单位为个。后续交易可能已改变余额。</summary>
     [JsonPropertyName("balanceAfter")]
-    public required long BalanceAfter { get; init; }
+    public required long BalanceAfter { get => FruitAmounts.Whole(ExactBalanceAfter); init => ExactBalanceAfter = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalanceAfter { get; init; }
     /// <summary>该笔流水记录的说明原文，按纯文本展示。</summary>
     [JsonPropertyName("description")]
     public required string Description { get; init; }
+}
+
+internal sealed class NotificationItemWalletWire : IFruitWire<NotificationItemWallet, NotificationItemWalletWire>
+{
+    [JsonPropertyName("amount")]
+    public required decimal Amount { get; init; }
+    [JsonPropertyName("balanceAfter")]
+    public required decimal BalanceAfter { get; init; }
+    [JsonPropertyName("description")]
+    public required string Description { get; init; }
+    public NotificationItemWallet Read() => new()
+    {
+        Amount = default, ExactAmount = Amount,
+        BalanceAfter = default, ExactBalanceAfter = BalanceAfter,
+        Description = Description,
+    };
+    public static NotificationItemWalletWire From(NotificationItemWallet value) => new()
+    {
+        Amount = value.ExactAmount,
+        BalanceAfter = value.ExactBalanceAfter,
+        Description = value.Description,
+    };
 }
 
 /// <summary>NotificationTopicBody</summary>
@@ -5416,15 +6309,48 @@ public sealed class RedPacketClaimItem
     /// <summary>领取人当前的头像标识，未设置时为 sprout。</summary>
     [JsonPropertyName("avatarKey")]
     public required string AvatarKey { get; init; }
-    /// <summary>本次领取的果果数，1～20 的整数。</summary>
+    /// <summary>本次领取的果果数，0.01～20，最多两位小数。</summary>
     [JsonPropertyName("amount")]
-    public required long Amount { get; init; }
+    public required long Amount { get => FruitAmounts.Whole(ExactAmount); init => ExactAmount = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactAmount { get; init; }
     /// <summary>这份红包是否由当前账号领取。</summary>
     [JsonPropertyName("mine")]
     public required bool Mine { get; init; }
     /// <summary>是否为手气最佳。仅拼手气红包全部领完后，金额最高的领取人（含并列）为 true。</summary>
     [JsonPropertyName("bestLuck")]
     public required bool BestLuck { get; init; }
+}
+
+internal sealed class RedPacketClaimItemWire : IFruitWire<RedPacketClaimItem, RedPacketClaimItemWire>
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("avatarKey")]
+    public required string AvatarKey { get; init; }
+    [JsonPropertyName("amount")]
+    public required decimal Amount { get; init; }
+    [JsonPropertyName("mine")]
+    public required bool Mine { get; init; }
+    [JsonPropertyName("bestLuck")]
+    public required bool BestLuck { get; init; }
+    public RedPacketClaimItem Read() => new()
+    {
+        Name = Name,
+        AvatarKey = AvatarKey,
+        Amount = default, ExactAmount = Amount,
+        Mine = Mine,
+        BestLuck = BestLuck,
+    };
+    public static RedPacketClaimItemWire From(RedPacketClaimItem value) => new()
+    {
+        Name = value.Name,
+        AvatarKey = value.AvatarKey,
+        Amount = value.ExactAmount,
+        Mine = value.Mine,
+        BestLuck = value.BestLuck,
+    };
 }
 
 /// <summary>ReplyThread</summary>
@@ -5585,7 +6511,10 @@ public sealed class ScratchOverview
 {
     /// <summary>当前果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>已购买但尚未揭晓的票，没有时为 null。</summary>
     [JsonPropertyName("pendingTicket")]
     public required ScratchOverviewPendingTicket? PendingTicket { get; init; }
@@ -5595,6 +6524,32 @@ public sealed class ScratchOverview
     /// <summary>可展示的玩法及各自规则。</summary>
     [JsonPropertyName("games")]
     public required ScratchGameDefinition[] Games { get; init; }
+}
+
+internal sealed class ScratchOverviewWire : IFruitWire<ScratchOverview, ScratchOverviewWire>
+{
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("pendingTicket")]
+    public required ScratchOverviewPendingTicket? PendingTicket { get; init; }
+    [JsonPropertyName("purchasableGameTypes")]
+    public required ScratchGameType[] PurchasableGameTypes { get; init; }
+    [JsonPropertyName("games")]
+    public required ScratchGameDefinition[] Games { get; init; }
+    public ScratchOverview Read() => new()
+    {
+        Balance = default, ExactBalance = Balance,
+        PendingTicket = PendingTicket,
+        PurchasableGameTypes = PurchasableGameTypes,
+        Games = Games,
+    };
+    public static ScratchOverviewWire From(ScratchOverview value) => new()
+    {
+        Balance = value.ExactBalance,
+        PendingTicket = value.PendingTicket,
+        PurchasableGameTypes = value.PurchasableGameTypes,
+        Games = value.Games,
+    };
 }
 
 /// <summary>已购买但尚未揭晓的票，没有时为 null。</summary>
@@ -5623,7 +6578,10 @@ public sealed class ScratchOverviewPendingTicket
     public required long Reward { get; init; }
     /// <summary>票据记录的结算后余额。</summary>
     [JsonPropertyName("balanceAfter")]
-    public required long BalanceAfter { get; init; }
+    public required long BalanceAfter { get => FruitAmounts.Whole(ExactBalanceAfter); init => ExactBalanceAfter = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalanceAfter { get; init; }
     /// <summary>按玩法生成的票面区域和格子。</summary>
     [JsonPropertyName("layout")]
     public required ScratchOverviewPendingTicketLayout Layout { get; init; }
@@ -5636,6 +6594,64 @@ public sealed class ScratchOverviewPendingTicket
     /// <summary>揭晓时间，尚未揭晓时为 null。</summary>
     [JsonPropertyName("revealedAt")]
     public required DateTimeOffset? RevealedAt { get; init; }
+}
+
+internal sealed class ScratchOverviewPendingTicketWire : IFruitWire<ScratchOverviewPendingTicket, ScratchOverviewPendingTicketWire>
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("gameType")]
+    public required ScratchGameType GameType { get; init; }
+    [JsonPropertyName("gameName")]
+    public required string GameName { get; init; }
+    [JsonPropertyName("ruleText")]
+    public required string RuleText { get; init; }
+    [JsonPropertyName("imagePath")]
+    public required string ImagePath { get; init; }
+    [JsonPropertyName("price")]
+    public required long Price { get; init; }
+    [JsonPropertyName("reward")]
+    public required long Reward { get; init; }
+    [JsonPropertyName("balanceAfter")]
+    public required decimal BalanceAfter { get; init; }
+    [JsonPropertyName("layout")]
+    public required ScratchOverviewPendingTicketLayout Layout { get; init; }
+    [JsonPropertyName("isRevealed")]
+    public required bool IsRevealed { get; init; }
+    [JsonPropertyName("purchasedAt")]
+    public required DateTimeOffset PurchasedAt { get; init; }
+    [JsonPropertyName("revealedAt")]
+    public required DateTimeOffset? RevealedAt { get; init; }
+    public ScratchOverviewPendingTicket Read() => new()
+    {
+        Id = Id,
+        GameType = GameType,
+        GameName = GameName,
+        RuleText = RuleText,
+        ImagePath = ImagePath,
+        Price = Price,
+        Reward = Reward,
+        BalanceAfter = default, ExactBalanceAfter = BalanceAfter,
+        Layout = Layout,
+        IsRevealed = IsRevealed,
+        PurchasedAt = PurchasedAt,
+        RevealedAt = RevealedAt,
+    };
+    public static ScratchOverviewPendingTicketWire From(ScratchOverviewPendingTicket value) => new()
+    {
+        Id = value.Id,
+        GameType = value.GameType,
+        GameName = value.GameName,
+        RuleText = value.RuleText,
+        ImagePath = value.ImagePath,
+        Price = value.Price,
+        Reward = value.Reward,
+        BalanceAfter = value.ExactBalanceAfter,
+        Layout = value.Layout,
+        IsRevealed = value.IsRevealed,
+        PurchasedAt = value.PurchasedAt,
+        RevealedAt = value.RevealedAt,
+    };
 }
 
 /// <summary>按玩法生成的票面区域和格子。</summary>
@@ -5663,7 +6679,10 @@ public sealed class ScratchPurchaseResult
     public required string? Error { get; init; }
     /// <summary>处理购买后的果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>对应的票面和票号，购买失败时可能为空。</summary>
     [JsonPropertyName("ticket")]
     public required ScratchPurchaseResultTicket? Ticket { get; init; }
@@ -5671,6 +6690,37 @@ public sealed class ScratchPurchaseResult
     [JsonPropertyName("alreadyProcessed")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? AlreadyProcessed { get; init; }
+}
+
+internal sealed class ScratchPurchaseResultWire : IFruitWire<ScratchPurchaseResult, ScratchPurchaseResultWire>
+{
+    [JsonPropertyName("succeeded")]
+    public required bool Succeeded { get; init; }
+    [JsonPropertyName("error")]
+    public required string? Error { get; init; }
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("ticket")]
+    public required ScratchPurchaseResultTicket? Ticket { get; init; }
+    [JsonPropertyName("alreadyProcessed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AlreadyProcessed { get; init; }
+    public ScratchPurchaseResult Read() => new()
+    {
+        Succeeded = Succeeded,
+        Error = Error,
+        Balance = default, ExactBalance = Balance,
+        Ticket = Ticket,
+        AlreadyProcessed = AlreadyProcessed,
+    };
+    public static ScratchPurchaseResultWire From(ScratchPurchaseResult value) => new()
+    {
+        Succeeded = value.Succeeded,
+        Error = value.Error,
+        Balance = value.ExactBalance,
+        Ticket = value.Ticket,
+        AlreadyProcessed = value.AlreadyProcessed,
+    };
 }
 
 /// <summary>对应的票面和票号，购买失败时可能为空。</summary>
@@ -5699,7 +6749,10 @@ public sealed class ScratchPurchaseResultTicket
     public required long Reward { get; init; }
     /// <summary>票据记录的结算后余额。</summary>
     [JsonPropertyName("balanceAfter")]
-    public required long BalanceAfter { get; init; }
+    public required long BalanceAfter { get => FruitAmounts.Whole(ExactBalanceAfter); init => ExactBalanceAfter = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalanceAfter { get; init; }
     /// <summary>按玩法生成的票面区域和格子。</summary>
     [JsonPropertyName("layout")]
     public required ScratchPurchaseResultTicketLayout Layout { get; init; }
@@ -5712,6 +6765,64 @@ public sealed class ScratchPurchaseResultTicket
     /// <summary>揭晓时间，尚未揭晓时为 null。</summary>
     [JsonPropertyName("revealedAt")]
     public required DateTimeOffset? RevealedAt { get; init; }
+}
+
+internal sealed class ScratchPurchaseResultTicketWire : IFruitWire<ScratchPurchaseResultTicket, ScratchPurchaseResultTicketWire>
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("gameType")]
+    public required ScratchGameType GameType { get; init; }
+    [JsonPropertyName("gameName")]
+    public required string GameName { get; init; }
+    [JsonPropertyName("ruleText")]
+    public required string RuleText { get; init; }
+    [JsonPropertyName("imagePath")]
+    public required string ImagePath { get; init; }
+    [JsonPropertyName("price")]
+    public required long Price { get; init; }
+    [JsonPropertyName("reward")]
+    public required long Reward { get; init; }
+    [JsonPropertyName("balanceAfter")]
+    public required decimal BalanceAfter { get; init; }
+    [JsonPropertyName("layout")]
+    public required ScratchPurchaseResultTicketLayout Layout { get; init; }
+    [JsonPropertyName("isRevealed")]
+    public required bool IsRevealed { get; init; }
+    [JsonPropertyName("purchasedAt")]
+    public required DateTimeOffset PurchasedAt { get; init; }
+    [JsonPropertyName("revealedAt")]
+    public required DateTimeOffset? RevealedAt { get; init; }
+    public ScratchPurchaseResultTicket Read() => new()
+    {
+        Id = Id,
+        GameType = GameType,
+        GameName = GameName,
+        RuleText = RuleText,
+        ImagePath = ImagePath,
+        Price = Price,
+        Reward = Reward,
+        BalanceAfter = default, ExactBalanceAfter = BalanceAfter,
+        Layout = Layout,
+        IsRevealed = IsRevealed,
+        PurchasedAt = PurchasedAt,
+        RevealedAt = RevealedAt,
+    };
+    public static ScratchPurchaseResultTicketWire From(ScratchPurchaseResultTicket value) => new()
+    {
+        Id = value.Id,
+        GameType = value.GameType,
+        GameName = value.GameName,
+        RuleText = value.RuleText,
+        ImagePath = value.ImagePath,
+        Price = value.Price,
+        Reward = value.Reward,
+        BalanceAfter = value.ExactBalanceAfter,
+        Layout = value.Layout,
+        IsRevealed = value.IsRevealed,
+        PurchasedAt = value.PurchasedAt,
+        RevealedAt = value.RevealedAt,
+    };
 }
 
 /// <summary>按玩法生成的票面区域和格子。</summary>
@@ -5739,7 +6850,10 @@ public sealed class ScratchRevealResult
     public required string? Error { get; init; }
     /// <summary>处理揭晓后的果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>对应的票面与结算结果，失败时可为空。</summary>
     [JsonPropertyName("ticket")]
     public required ScratchRevealResultTicket? Ticket { get; init; }
@@ -5751,6 +6865,42 @@ public sealed class ScratchRevealResult
     [JsonPropertyName("badge")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FarmResultBadge? Badge { get; init; }
+}
+
+internal sealed class ScratchRevealResultWire : IFruitWire<ScratchRevealResult, ScratchRevealResultWire>
+{
+    [JsonPropertyName("succeeded")]
+    public required bool Succeeded { get; init; }
+    [JsonPropertyName("error")]
+    public required string? Error { get; init; }
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("ticket")]
+    public required ScratchRevealResultTicket? Ticket { get; init; }
+    [JsonPropertyName("alreadyProcessed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AlreadyProcessed { get; init; }
+    [JsonPropertyName("badge")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FarmResultBadge? Badge { get; init; }
+    public ScratchRevealResult Read() => new()
+    {
+        Succeeded = Succeeded,
+        Error = Error,
+        Balance = default, ExactBalance = Balance,
+        Ticket = Ticket,
+        AlreadyProcessed = AlreadyProcessed,
+        Badge = Badge,
+    };
+    public static ScratchRevealResultWire From(ScratchRevealResult value) => new()
+    {
+        Succeeded = value.Succeeded,
+        Error = value.Error,
+        Balance = value.ExactBalance,
+        Ticket = value.Ticket,
+        AlreadyProcessed = value.AlreadyProcessed,
+        Badge = value.Badge,
+    };
 }
 
 /// <summary>对应的票面与结算结果，失败时可为空。</summary>
@@ -5779,7 +6929,10 @@ public sealed class ScratchRevealResultTicket
     public required long Reward { get; init; }
     /// <summary>票据记录的结算后余额。</summary>
     [JsonPropertyName("balanceAfter")]
-    public required long BalanceAfter { get; init; }
+    public required long BalanceAfter { get => FruitAmounts.Whole(ExactBalanceAfter); init => ExactBalanceAfter = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalanceAfter { get; init; }
     /// <summary>按玩法生成的票面区域和格子。</summary>
     [JsonPropertyName("layout")]
     public required ScratchRevealResultTicketLayout Layout { get; init; }
@@ -5792,6 +6945,64 @@ public sealed class ScratchRevealResultTicket
     /// <summary>揭晓时间，尚未揭晓时为 null。</summary>
     [JsonPropertyName("revealedAt")]
     public required DateTimeOffset? RevealedAt { get; init; }
+}
+
+internal sealed class ScratchRevealResultTicketWire : IFruitWire<ScratchRevealResultTicket, ScratchRevealResultTicketWire>
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("gameType")]
+    public required ScratchGameType GameType { get; init; }
+    [JsonPropertyName("gameName")]
+    public required string GameName { get; init; }
+    [JsonPropertyName("ruleText")]
+    public required string RuleText { get; init; }
+    [JsonPropertyName("imagePath")]
+    public required string ImagePath { get; init; }
+    [JsonPropertyName("price")]
+    public required long Price { get; init; }
+    [JsonPropertyName("reward")]
+    public required long Reward { get; init; }
+    [JsonPropertyName("balanceAfter")]
+    public required decimal BalanceAfter { get; init; }
+    [JsonPropertyName("layout")]
+    public required ScratchRevealResultTicketLayout Layout { get; init; }
+    [JsonPropertyName("isRevealed")]
+    public required bool IsRevealed { get; init; }
+    [JsonPropertyName("purchasedAt")]
+    public required DateTimeOffset PurchasedAt { get; init; }
+    [JsonPropertyName("revealedAt")]
+    public required DateTimeOffset? RevealedAt { get; init; }
+    public ScratchRevealResultTicket Read() => new()
+    {
+        Id = Id,
+        GameType = GameType,
+        GameName = GameName,
+        RuleText = RuleText,
+        ImagePath = ImagePath,
+        Price = Price,
+        Reward = Reward,
+        BalanceAfter = default, ExactBalanceAfter = BalanceAfter,
+        Layout = Layout,
+        IsRevealed = IsRevealed,
+        PurchasedAt = PurchasedAt,
+        RevealedAt = RevealedAt,
+    };
+    public static ScratchRevealResultTicketWire From(ScratchRevealResultTicket value) => new()
+    {
+        Id = value.Id,
+        GameType = value.GameType,
+        GameName = value.GameName,
+        RuleText = value.RuleText,
+        ImagePath = value.ImagePath,
+        Price = value.Price,
+        Reward = value.Reward,
+        BalanceAfter = value.ExactBalanceAfter,
+        Layout = value.Layout,
+        IsRevealed = value.IsRevealed,
+        PurchasedAt = value.PurchasedAt,
+        RevealedAt = value.RevealedAt,
+    };
 }
 
 /// <summary>按玩法生成的票面区域和格子。</summary>
@@ -5834,7 +7045,10 @@ public sealed class ScratchTicketItem
     public required long Reward { get; init; }
     /// <summary>票据记录的结算后余额。</summary>
     [JsonPropertyName("balanceAfter")]
-    public required long BalanceAfter { get; init; }
+    public required long BalanceAfter { get => FruitAmounts.Whole(ExactBalanceAfter); init => ExactBalanceAfter = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalanceAfter { get; init; }
     /// <summary>按玩法生成的票面区域和格子。</summary>
     [JsonPropertyName("layout")]
     public required ScratchTicketItemLayout Layout { get; init; }
@@ -5847,6 +7061,64 @@ public sealed class ScratchTicketItem
     /// <summary>揭晓时间，尚未揭晓时为 null。</summary>
     [JsonPropertyName("revealedAt")]
     public required DateTimeOffset? RevealedAt { get; init; }
+}
+
+internal sealed class ScratchTicketItemWire : IFruitWire<ScratchTicketItem, ScratchTicketItemWire>
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("gameType")]
+    public required ScratchGameType GameType { get; init; }
+    [JsonPropertyName("gameName")]
+    public required string GameName { get; init; }
+    [JsonPropertyName("ruleText")]
+    public required string RuleText { get; init; }
+    [JsonPropertyName("imagePath")]
+    public required string ImagePath { get; init; }
+    [JsonPropertyName("price")]
+    public required long Price { get; init; }
+    [JsonPropertyName("reward")]
+    public required long Reward { get; init; }
+    [JsonPropertyName("balanceAfter")]
+    public required decimal BalanceAfter { get; init; }
+    [JsonPropertyName("layout")]
+    public required ScratchTicketItemLayout Layout { get; init; }
+    [JsonPropertyName("isRevealed")]
+    public required bool IsRevealed { get; init; }
+    [JsonPropertyName("purchasedAt")]
+    public required DateTimeOffset PurchasedAt { get; init; }
+    [JsonPropertyName("revealedAt")]
+    public required DateTimeOffset? RevealedAt { get; init; }
+    public ScratchTicketItem Read() => new()
+    {
+        Id = Id,
+        GameType = GameType,
+        GameName = GameName,
+        RuleText = RuleText,
+        ImagePath = ImagePath,
+        Price = Price,
+        Reward = Reward,
+        BalanceAfter = default, ExactBalanceAfter = BalanceAfter,
+        Layout = Layout,
+        IsRevealed = IsRevealed,
+        PurchasedAt = PurchasedAt,
+        RevealedAt = RevealedAt,
+    };
+    public static ScratchTicketItemWire From(ScratchTicketItem value) => new()
+    {
+        Id = value.Id,
+        GameType = value.GameType,
+        GameName = value.GameName,
+        RuleText = value.RuleText,
+        ImagePath = value.ImagePath,
+        Price = value.Price,
+        Reward = value.Reward,
+        BalanceAfter = value.ExactBalanceAfter,
+        Layout = value.Layout,
+        IsRevealed = value.IsRevealed,
+        PurchasedAt = value.PurchasedAt,
+        RevealedAt = value.RevealedAt,
+    };
 }
 
 /// <summary>按玩法生成的票面区域和格子。</summary>
@@ -5926,7 +7198,10 @@ public sealed class ScratchTicketSummary
     public required long Reward { get; init; }
     /// <summary>票据记录的结算后余额。</summary>
     [JsonPropertyName("balanceAfter")]
-    public required long BalanceAfter { get; init; }
+    public required long BalanceAfter { get => FruitAmounts.Whole(ExactBalanceAfter); init => ExactBalanceAfter = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalanceAfter { get; init; }
     /// <summary>该票是否已经揭晓。</summary>
     [JsonPropertyName("isRevealed")]
     public required bool IsRevealed { get; init; }
@@ -5936,6 +7211,56 @@ public sealed class ScratchTicketSummary
     /// <summary>揭晓时间，未揭晓时为 null。</summary>
     [JsonPropertyName("revealedAt")]
     public required DateTimeOffset? RevealedAt { get; init; }
+}
+
+internal sealed class ScratchTicketSummaryWire : IFruitWire<ScratchTicketSummary, ScratchTicketSummaryWire>
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("gameType")]
+    public required ScratchGameType GameType { get; init; }
+    [JsonPropertyName("gameName")]
+    public required string GameName { get; init; }
+    [JsonPropertyName("thumbnailPath")]
+    public required string ThumbnailPath { get; init; }
+    [JsonPropertyName("price")]
+    public required long Price { get; init; }
+    [JsonPropertyName("reward")]
+    public required long Reward { get; init; }
+    [JsonPropertyName("balanceAfter")]
+    public required decimal BalanceAfter { get; init; }
+    [JsonPropertyName("isRevealed")]
+    public required bool IsRevealed { get; init; }
+    [JsonPropertyName("purchasedAt")]
+    public required DateTimeOffset PurchasedAt { get; init; }
+    [JsonPropertyName("revealedAt")]
+    public required DateTimeOffset? RevealedAt { get; init; }
+    public ScratchTicketSummary Read() => new()
+    {
+        Id = Id,
+        GameType = GameType,
+        GameName = GameName,
+        ThumbnailPath = ThumbnailPath,
+        Price = Price,
+        Reward = Reward,
+        BalanceAfter = default, ExactBalanceAfter = BalanceAfter,
+        IsRevealed = IsRevealed,
+        PurchasedAt = PurchasedAt,
+        RevealedAt = RevealedAt,
+    };
+    public static ScratchTicketSummaryWire From(ScratchTicketSummary value) => new()
+    {
+        Id = value.Id,
+        GameType = value.GameType,
+        GameName = value.GameName,
+        ThumbnailPath = value.ThumbnailPath,
+        Price = value.Price,
+        Reward = value.Reward,
+        BalanceAfter = value.ExactBalanceAfter,
+        IsRevealed = value.IsRevealed,
+        PurchasedAt = value.PurchasedAt,
+        RevealedAt = value.RevealedAt,
+    };
 }
 
 /// <summary>SendCardRequest</summary>
@@ -6078,7 +7403,40 @@ public sealed class SkinGiftReceipt
     public required long Credit { get; init; }
     /// <summary>处理该笔回礼后的果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
+}
+
+internal sealed class SkinGiftReceiptWire : IFruitWire<SkinGiftReceipt, SkinGiftReceiptWire>
+{
+    [JsonPropertyName("operationId")]
+    public required Guid OperationId { get; init; }
+    [JsonPropertyName("drawOperationId")]
+    public required Guid DrawOperationId { get; init; }
+    [JsonPropertyName("exchange")]
+    public required long[] Exchange { get; init; }
+    [JsonPropertyName("credit")]
+    public required long Credit { get; init; }
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    public SkinGiftReceipt Read() => new()
+    {
+        OperationId = OperationId,
+        DrawOperationId = DrawOperationId,
+        Exchange = Exchange,
+        Credit = Credit,
+        Balance = default, ExactBalance = Balance,
+    };
+    public static SkinGiftReceiptWire From(SkinGiftReceipt value) => new()
+    {
+        OperationId = value.OperationId,
+        DrawOperationId = value.DrawOperationId,
+        Exchange = value.Exchange,
+        Credit = value.Credit,
+        Balance = value.ExactBalance,
+    };
 }
 
 /// <summary>SkinRedemption</summary>
@@ -6128,7 +7486,10 @@ public sealed class SkinShopOrderExpected
 {
     /// <summary>确认页展示的扣款前果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>本单果果总价，十连传十抽合计。</summary>
     [JsonPropertyName("cost")]
     public required long Cost { get; init; }
@@ -6140,6 +7501,34 @@ public sealed class SkinShopOrderExpected
     [JsonPropertyName("mythicRemaining")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? MythicRemaining { get; init; }
+}
+
+internal sealed class SkinShopOrderExpectedWire : IFruitWire<SkinShopOrderExpected, SkinShopOrderExpectedWire>
+{
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("cost")]
+    public required long Cost { get; init; }
+    [JsonPropertyName("legendaryRemaining")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? LegendaryRemaining { get; init; }
+    [JsonPropertyName("mythicRemaining")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? MythicRemaining { get; init; }
+    public SkinShopOrderExpected Read() => new()
+    {
+        Balance = default, ExactBalance = Balance,
+        Cost = Cost,
+        LegendaryRemaining = LegendaryRemaining,
+        MythicRemaining = MythicRemaining,
+    };
+    public static SkinShopOrderExpectedWire From(SkinShopOrderExpected value) => new()
+    {
+        Balance = value.ExactBalance,
+        Cost = value.Cost,
+        LegendaryRemaining = value.LegendaryRemaining,
+        MythicRemaining = value.MythicRemaining,
+    };
 }
 
 /// <summary>SkinShopReceipt</summary>
@@ -6156,7 +7545,10 @@ public sealed class SkinShopReceipt
     public required long Cost { get; init; }
     /// <summary>支付并计入退款后的果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>本次获得的款式或回礼。</summary>
     [JsonPropertyName("prizes")]
     public required SkinShopReceiptPrizesItem[] Prizes { get; init; }
@@ -6184,6 +7576,66 @@ public sealed class SkinShopReceipt
     [JsonPropertyName("chooseGifts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ChooseGifts { get; init; }
+}
+
+internal sealed class SkinShopReceiptWire : IFruitWire<SkinShopReceipt, SkinShopReceiptWire>
+{
+    [JsonPropertyName("operationId")]
+    public required Guid OperationId { get; init; }
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("cost")]
+    public required long Cost { get; init; }
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("prizes")]
+    public required SkinShopReceiptPrizesItem[] Prizes { get; init; }
+    [JsonPropertyName("refund")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Refund { get; init; }
+    [JsonPropertyName("expected")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopOrderExpected? Expected { get; init; }
+    [JsonPropertyName("pity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptPity? Pity { get; init; }
+    [JsonPropertyName("stamps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptStamps? Stamps { get; init; }
+    [JsonPropertyName("shards")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptShards? Shards { get; init; }
+    [JsonPropertyName("chooseGifts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ChooseGifts { get; init; }
+    public SkinShopReceipt Read() => new()
+    {
+        OperationId = OperationId,
+        Kind = Kind,
+        Cost = Cost,
+        Balance = default, ExactBalance = Balance,
+        Prizes = Prizes,
+        Refund = Refund,
+        Expected = Expected,
+        Pity = Pity,
+        Stamps = Stamps,
+        Shards = Shards,
+        ChooseGifts = ChooseGifts,
+    };
+    public static SkinShopReceiptWire From(SkinShopReceipt value) => new()
+    {
+        OperationId = value.OperationId,
+        Kind = value.Kind,
+        Cost = value.Cost,
+        Balance = value.ExactBalance,
+        Prizes = value.Prizes,
+        Refund = value.Refund,
+        Expected = value.Expected,
+        Pity = value.Pity,
+        Stamps = value.Stamps,
+        Shards = value.Shards,
+        ChooseGifts = value.ChooseGifts,
+    };
 }
 
 /// <summary>本单完成时的保底进度，历史订单或直购可为空。</summary>
@@ -6319,7 +7771,10 @@ public sealed class SkinShopView
 {
     /// <summary>当前果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>聊天气泡的解锁和装备状态。</summary>
     [JsonPropertyName("wardrobe")]
     public required ChatBubbleWardrobe Wardrobe { get; init; }
@@ -6353,6 +7808,60 @@ public sealed class SkinShopView
     public SkinShopViewPendingDraw? PendingDraw { get; init; }
 }
 
+internal sealed class SkinShopViewWire : IFruitWire<SkinShopView, SkinShopViewWire>
+{
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("wardrobe")]
+    public required ChatBubbleWardrobe Wardrobe { get; init; }
+    [JsonPropertyName("rates")]
+    public required SkinShopViewRates Rates { get; init; }
+    [JsonPropertyName("giftPool")]
+    public required SkinShopReceiptPrizesItem[] GiftPool { get; init; }
+    [JsonPropertyName("bag")]
+    public required SkinShopReceiptPrizesItem[] Bag { get; init; }
+    [JsonPropertyName("personalization")]
+    public required SkinShopViewPersonalization Personalization { get; init; }
+    [JsonPropertyName("pity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptPity? Pity { get; init; }
+    [JsonPropertyName("stamps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptStamps? Stamps { get; init; }
+    [JsonPropertyName("shards")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptShards? Shards { get; init; }
+    [JsonPropertyName("pendingDraw")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopViewPendingDraw? PendingDraw { get; init; }
+    public SkinShopView Read() => new()
+    {
+        Balance = default, ExactBalance = Balance,
+        Wardrobe = Wardrobe,
+        Rates = Rates,
+        GiftPool = GiftPool,
+        Bag = Bag,
+        Personalization = Personalization,
+        Pity = Pity,
+        Stamps = Stamps,
+        Shards = Shards,
+        PendingDraw = PendingDraw,
+    };
+    public static SkinShopViewWire From(SkinShopView value) => new()
+    {
+        Balance = value.ExactBalance,
+        Wardrobe = value.Wardrobe,
+        Rates = value.Rates,
+        GiftPool = value.GiftPool,
+        Bag = value.Bag,
+        Personalization = value.Personalization,
+        Pity = value.Pity,
+        Stamps = value.Stamps,
+        Shards = value.Shards,
+        PendingDraw = value.PendingDraw,
+    };
+}
+
 /// <summary>唯一一笔仍需确认回礼的抽卡回执。确认后清空，原抽卡回执中的余额与进度仅反映抽取当时。</summary>
 public sealed class SkinShopViewPendingDraw
 {
@@ -6367,7 +7876,10 @@ public sealed class SkinShopViewPendingDraw
     public required long Cost { get; init; }
     /// <summary>支付并计入退款后的果果余额。</summary>
     [JsonPropertyName("balance")]
-    public required long Balance { get; init; }
+    public required long Balance { get => FruitAmounts.Whole(ExactBalance); init => ExactBalance = value; }
+    /// <summary>原始果果金额，精确到 0.01。</summary>
+    [JsonIgnore]
+    public decimal ExactBalance { get; init; }
     /// <summary>本次获得的款式或回礼。</summary>
     [JsonPropertyName("prizes")]
     public required SkinShopReceiptPrizesItem[] Prizes { get; init; }
@@ -6395,6 +7907,66 @@ public sealed class SkinShopViewPendingDraw
     [JsonPropertyName("chooseGifts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ChooseGifts { get; init; }
+}
+
+internal sealed class SkinShopViewPendingDrawWire : IFruitWire<SkinShopViewPendingDraw, SkinShopViewPendingDrawWire>
+{
+    [JsonPropertyName("operationId")]
+    public required Guid OperationId { get; init; }
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("cost")]
+    public required long Cost { get; init; }
+    [JsonPropertyName("balance")]
+    public required decimal Balance { get; init; }
+    [JsonPropertyName("prizes")]
+    public required SkinShopReceiptPrizesItem[] Prizes { get; init; }
+    [JsonPropertyName("refund")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Refund { get; init; }
+    [JsonPropertyName("expected")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopOrderExpected? Expected { get; init; }
+    [JsonPropertyName("pity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptPity? Pity { get; init; }
+    [JsonPropertyName("stamps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptStamps? Stamps { get; init; }
+    [JsonPropertyName("shards")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkinShopReceiptShards? Shards { get; init; }
+    [JsonPropertyName("chooseGifts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ChooseGifts { get; init; }
+    public SkinShopViewPendingDraw Read() => new()
+    {
+        OperationId = OperationId,
+        Kind = Kind,
+        Cost = Cost,
+        Balance = default, ExactBalance = Balance,
+        Prizes = Prizes,
+        Refund = Refund,
+        Expected = Expected,
+        Pity = Pity,
+        Stamps = Stamps,
+        Shards = Shards,
+        ChooseGifts = ChooseGifts,
+    };
+    public static SkinShopViewPendingDrawWire From(SkinShopViewPendingDraw value) => new()
+    {
+        OperationId = value.OperationId,
+        Kind = value.Kind,
+        Cost = value.Cost,
+        Balance = value.ExactBalance,
+        Prizes = value.Prizes,
+        Refund = value.Refund,
+        Expected = value.Expected,
+        Pity = value.Pity,
+        Stamps = value.Stamps,
+        Shards = value.Shards,
+        ChooseGifts = value.ChooseGifts,
+    };
 }
 
 /// <summary>卡面与头像的解锁和装备状态。</summary>
@@ -6536,10 +8108,41 @@ public sealed class UserProfileView
 }
 
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata,
-    NumberHandling = JsonNumberHandling.AllowReadingFromString)]
+    Converters = new[] {
+        typeof(FruitJson<BistroHome, BistroHomeWire>),
+        typeof(FruitJson<CollectionOrderView, CollectionOrderViewWire>),
+        typeof(FruitJson<DailyCultivationResult, DailyCultivationResultWire>),
+        typeof(FruitJson<DrawingHeartbeat, DrawingHeartbeatWire>),
+        typeof(FruitJson<DrawingRoomView, DrawingRoomViewWire>),
+        typeof(FruitJson<FarmResult, FarmResultWire>),
+        typeof(FruitJson<FarmSnapshot, FarmSnapshotWire>),
+        typeof(FruitJson<FishingHome, FishingHomeWire>),
+        typeof(FruitJson<FishingResult, FishingResultWire>),
+        typeof(FruitJson<FruitBalance, FruitBalanceWire>),
+        typeof(FruitJson<FruitStatement, FruitStatementWire>),
+        typeof(FruitJson<FruitTransaction, FruitTransactionWire>),
+        typeof(FruitJson<FruitWallet, FruitWalletWire>),
+        typeof(FruitJson<LeaderboardEntry, LeaderboardEntryWire>),
+        typeof(FruitJson<NotificationItemWallet, NotificationItemWalletWire>),
+        typeof(FruitJson<RedPacketClaimItem, RedPacketClaimItemWire>),
+        typeof(FruitJson<ScratchOverview, ScratchOverviewWire>),
+        typeof(FruitJson<ScratchOverviewPendingTicket, ScratchOverviewPendingTicketWire>),
+        typeof(FruitJson<ScratchPurchaseResult, ScratchPurchaseResultWire>),
+        typeof(FruitJson<ScratchPurchaseResultTicket, ScratchPurchaseResultTicketWire>),
+        typeof(FruitJson<ScratchRevealResult, ScratchRevealResultWire>),
+        typeof(FruitJson<ScratchRevealResultTicket, ScratchRevealResultTicketWire>),
+        typeof(FruitJson<ScratchTicketItem, ScratchTicketItemWire>),
+        typeof(FruitJson<ScratchTicketSummary, ScratchTicketSummaryWire>),
+        typeof(FruitJson<SkinGiftReceipt, SkinGiftReceiptWire>),
+        typeof(FruitJson<SkinShopOrderExpected, SkinShopOrderExpectedWire>),
+        typeof(FruitJson<SkinShopReceipt, SkinShopReceiptWire>),
+        typeof(FruitJson<SkinShopView, SkinShopViewWire>),
+        typeof(FruitJson<SkinShopViewPendingDraw, SkinShopViewPendingDrawWire>),
+    }, NumberHandling = JsonNumberHandling.AllowReadingFromString)]
 [JsonSerializable(typeof(BadgePage))]
 [JsonSerializable(typeof(BistroCommand))]
 [JsonSerializable(typeof(BistroHome))]
+[JsonSerializable(typeof(BistroHomeWire))]
 [JsonSerializable(typeof(BistroResult))]
 [JsonSerializable(typeof(ChangeChatSticker))]
 [JsonSerializable(typeof(ChatBubbleWardrobe))]
@@ -6557,6 +8160,7 @@ public sealed class UserProfileView
 [JsonSerializable(typeof(CheckInResult))]
 [JsonSerializable(typeof(CollectionOrderRequest))]
 [JsonSerializable(typeof(CollectionOrderView))]
+[JsonSerializable(typeof(CollectionOrderViewWire))]
 [JsonSerializable(typeof(CollectionOrderView[]))]
 [JsonSerializable(typeof(CollectionResult))]
 [JsonSerializable(typeof(ConversationDetail))]
@@ -6566,15 +8170,18 @@ public sealed class UserProfileView
 [JsonSerializable(typeof(ConversationTimeline))]
 [JsonSerializable(typeof(CreateDrawingRoomRequest))]
 [JsonSerializable(typeof(DailyCultivationResult))]
+[JsonSerializable(typeof(DailyCultivationResultWire))]
 [JsonSerializable(typeof(DeliverMessageRequest))]
 [JsonSerializable(typeof(DrawingCanvasChange))]
 [JsonSerializable(typeof(DrawingCanvasView))]
 [JsonSerializable(typeof(DrawingCommand))]
 [JsonSerializable(typeof(DrawingHeartbeat))]
+[JsonSerializable(typeof(DrawingHeartbeatWire))]
 [JsonSerializable(typeof(DrawingInkRequest))]
 [JsonSerializable(typeof(DrawingOptions))]
 [JsonSerializable(typeof(DrawingRoomSummary[]))]
 [JsonSerializable(typeof(DrawingRoomView))]
+[JsonSerializable(typeof(DrawingRoomViewWire))]
 [JsonSerializable(typeof(EquipChatBubbleSkin))]
 [JsonSerializable(typeof(FarmAtlasView))]
 [JsonSerializable(typeof(FarmCommand))]
@@ -6584,22 +8191,31 @@ public sealed class UserProfileView
 [JsonSerializable(typeof(FarmOrderHistory))]
 [JsonSerializable(typeof(FarmOrderPage))]
 [JsonSerializable(typeof(FarmResult))]
+[JsonSerializable(typeof(FarmResultWire))]
 [JsonSerializable(typeof(FarmSnapshot))]
+[JsonSerializable(typeof(FarmSnapshotWire))]
 [JsonSerializable(typeof(FishingCollection))]
 [JsonSerializable(typeof(FishingCommand))]
 [JsonSerializable(typeof(FishingHistory))]
 [JsonSerializable(typeof(FishingHome))]
+[JsonSerializable(typeof(FishingHomeWire))]
 [JsonSerializable(typeof(FishingInventory))]
 [JsonSerializable(typeof(FishingKings))]
 [JsonSerializable(typeof(FishingLeaderboard))]
 [JsonSerializable(typeof(FishingResult))]
+[JsonSerializable(typeof(FishingResultWire))]
 [JsonSerializable(typeof(ForwardBundleRequest))]
 [JsonSerializable(typeof(ForwardMessageRequest))]
 [JsonSerializable(typeof(FruitBalance))]
+[JsonSerializable(typeof(FruitBalanceWire))]
 [JsonSerializable(typeof(FruitStatement))]
+[JsonSerializable(typeof(FruitStatementWire))]
+[JsonSerializable(typeof(FruitTransactionWire))]
 [JsonSerializable(typeof(FruitWallet))]
+[JsonSerializable(typeof(FruitWalletWire))]
 [JsonSerializable(typeof(GroupActionRequest))]
 [JsonSerializable(typeof(GroupMemberSettingsRequest))]
+[JsonSerializable(typeof(LeaderboardEntryWire))]
 [JsonSerializable(typeof(LeaderboardPage))]
 [JsonSerializable(typeof(MakeUpBatchReceipt))]
 [JsonSerializable(typeof(MakeUpBatchRequest))]
@@ -6617,29 +8233,44 @@ public sealed class UserProfileView
 [JsonSerializable(typeof(NotificationChannelMuteBody))]
 [JsonSerializable(typeof(NotificationChannelReadBody))]
 [JsonSerializable(typeof(NotificationChannelThresholdBody))]
+[JsonSerializable(typeof(NotificationItemWalletWire))]
 [JsonSerializable(typeof(NotificationItem[]))]
 [JsonSerializable(typeof(NotificationTopicBody))]
 [JsonSerializable(typeof(PollVoteBody))]
 [JsonSerializable(typeof(ReadConversationBody))]
+[JsonSerializable(typeof(RedPacketClaimItemWire))]
 [JsonSerializable(typeof(RedPacketClaimItem[]))]
 [JsonSerializable(typeof(ReplyThread))]
 [JsonSerializable(typeof(ReportMessageBody))]
 [JsonSerializable(typeof(ScratchGameDefinition[]))]
 [JsonSerializable(typeof(ScratchGameplayPurchaseRequest))]
 [JsonSerializable(typeof(ScratchOverview))]
+[JsonSerializable(typeof(ScratchOverviewPendingTicketWire))]
+[JsonSerializable(typeof(ScratchOverviewWire))]
 [JsonSerializable(typeof(ScratchPurchaseResult))]
+[JsonSerializable(typeof(ScratchPurchaseResultTicketWire))]
+[JsonSerializable(typeof(ScratchPurchaseResultWire))]
 [JsonSerializable(typeof(ScratchRevealResult))]
+[JsonSerializable(typeof(ScratchRevealResultTicketWire))]
+[JsonSerializable(typeof(ScratchRevealResultWire))]
 [JsonSerializable(typeof(ScratchTicketItem))]
+[JsonSerializable(typeof(ScratchTicketItemWire))]
 [JsonSerializable(typeof(ScratchTicketPage))]
+[JsonSerializable(typeof(ScratchTicketSummaryWire))]
 [JsonSerializable(typeof(SendCardRequest))]
 [JsonSerializable(typeof(SendMessageBody))]
 [JsonSerializable(typeof(SetReactionBody))]
 [JsonSerializable(typeof(SkinDrawHistory))]
 [JsonSerializable(typeof(SkinGiftOrder))]
 [JsonSerializable(typeof(SkinGiftReceipt))]
+[JsonSerializable(typeof(SkinGiftReceiptWire))]
 [JsonSerializable(typeof(SkinRedemption))]
 [JsonSerializable(typeof(SkinShopOrder))]
+[JsonSerializable(typeof(SkinShopOrderExpectedWire))]
 [JsonSerializable(typeof(SkinShopReceipt))]
+[JsonSerializable(typeof(SkinShopReceiptWire))]
 [JsonSerializable(typeof(SkinShopView))]
+[JsonSerializable(typeof(SkinShopViewPendingDrawWire))]
+[JsonSerializable(typeof(SkinShopViewWire))]
 [JsonSerializable(typeof(UserProfileView))]
 internal partial class HolaJson : JsonSerializerContext { }
