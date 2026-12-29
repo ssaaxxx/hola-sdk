@@ -1,5 +1,7 @@
 # Hola C# SDK
 
+SDK 2.5.3 同步 2026-12-30 接口契约日期。安装包优化由应用中心处理，应用无需修改 SDK 调用或新增权限。
+
 SDK 2.5.2 补充连连看同分排序说明。可从 `LeaderboardEntry.ElapsedMilliseconds` 读取用时，旧站点可能返回 `null`。月榜用服务器计时，周榜和总榜用游戏内计时。
 
 SDK 2.5.1 补充果园方块和果园连连看的榜单说明。站点支持相应游戏时，使用有 `rank` 读取权限的个人令牌客户端调用 `await client.Leaderboards.GetAsync(board: "blocks", period: "month")` 查询果园方块月榜。传入 `board: "pairs"` 可查果园连连看。
@@ -35,7 +37,7 @@ Windows 桌面应用使用 `HolaPlatform` 登录、存档、分享和请求内�
 从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载对应版本的 NuGet 包，保存到应用项目旁的 `packages/` 目录。在应用项目目录中运行以下命令，项目名和版本号请换成实际值。
 
 ```sh
-dotnet add MyApp.csproj package Hola.Sdk --version 2.5.2 --source ../packages
+dotnet add MyApp.csproj package Hola.Sdk --version 2.5.3 --source ../packages
 ```
 
 也可改用[稳定版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，解压后将 `hola-sdk-release/` 与应用项目目录并列，添加项目引用。

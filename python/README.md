@@ -1,5 +1,7 @@
 # Hola Python SDK
 
+SDK 2.5.3 同步 2026-12-30 接口契约日期。安装包优化由应用中心处理，应用无需修改 SDK 调用或新增权限。
+
 SDK 2.5.2 补充连连看同分排序说明。读取榜单时可用 `entry.get("elapsedMilliseconds")` 取得用时。旧站点可能返回空值。月榜用服务器计时，周榜和总榜用游戏内计时。
 
 SDK 2.5.1 补充果园方块和果园连连看的榜单说明。站点支持相应游戏时，使用有 `rank` 读取权限的个人令牌客户端调用 `client.leaderboards.get(board="blocks", period="month")` 查询果园方块月榜。传入 `board="pairs"` 可查果园连连看。
@@ -34,10 +36,10 @@ SDK 自 2.5.0 起支持 0.01 果果。金额单位仍为果果，原整数订单
 
 ## 安装与首次调用
 
-从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 2.5.2 时执行
+从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 2.5.3 时执行
 
 ```sh
-python -m pip install ./hola_sdk-2.5.2-py3-none-any.whl
+python -m pip install ./hola_sdk-2.5.3-py3-none-any.whl
 ```
 
 也可解压[最新正式版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，进入 `hola-sdk-release/python/`。使用主分支源码时进入 `hola-sdk-main/python/`。使用独立 Python 包时进入解压目录。在包含 `pyproject.toml` 的目录执行以下命令。
