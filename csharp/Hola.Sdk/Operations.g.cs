@@ -532,7 +532,7 @@ public sealed partial class LeaderboardsClient
 
     /// <summary>读取小游戏及果果余额排行榜</summary>
     /// <remarks>GET /api/leaderboards · rank</remarks>
-    /// <param name="board">榜单标识。fruit 为余额，golden 为黄金收藏，scratch 为果果乐净收益，scratch-count 为揭晓张数，drawing-wins 为画猜冠军次数，fishing-catches 为钓获尾数。单人游戏使用 2048、flying-bird、minesweeper 或 snake。</param>
+    /// <param name="board">榜单标识。fruit 为余额，golden 为黄金收藏，scratch 为果果乐净收益，scratch-count 为揭晓张数，drawing-wins 为画猜冠军次数，fishing-catches 为钓获尾数。单人游戏使用 2048、flying-bird、minesweeper、snake、blocks 或 pairs。</param>
     /// <param name="period">all 为总榜，week 为本周，month 为本月。余额榜仅支持总榜，渔获榜在本接口仅支持周榜或总榜。</param>
     /// <param name="page">从 1 开始的页码，每页 20 条。</param>
     /// <param name="cancellationToken">取消等待本次请求。</param>
