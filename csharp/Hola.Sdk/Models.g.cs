@@ -5639,7 +5639,7 @@ public sealed class LeaderboardEntry
     [JsonPropertyName("maxTile")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? MaxTile { get; init; }
-    /// <summary>扫雷通关的实际毫秒数，其他榜单可能为空。</summary>
+    /// <summary>扫雷通关或连连看清盘所用毫秒数。连连看同分时用时较短者在前。</summary>
     [JsonPropertyName("elapsedMilliseconds")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? ElapsedMilliseconds { get; init; }
