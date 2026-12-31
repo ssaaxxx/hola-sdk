@@ -7,7 +7,7 @@ namespace Hola.Sdk;
 public sealed partial class HolaClient
 {
     /// <summary>API 契约日期。</summary>
-    public const string ApiVersion = "2026-12-30";
+    public const string ApiVersion = "2026-12-31";
 
     private BadgesClient? badges;
     /// <summary>个人勋章（badges）。</summary>
