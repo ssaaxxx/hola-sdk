@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hola-sdk"
-version = "2.5.3"
+version = "2.5.4"
 description = "Hola API client with personal token and Hola Chat desktop sessions"
 readme = "README.md"
 requires-python = ">=3.11"

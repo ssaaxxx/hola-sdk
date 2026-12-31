@@ -6,7 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Description>Hola HTTP API client for personal access tokens and Hola Chat desktop sessions.</Description>
     <Authors>Hola</Authors>
-    <Version>2.5.3</Version>
+    <Version>2.5.4</Version>
     <AssemblyVersion>2.0.0.0</AssemblyVersion>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
