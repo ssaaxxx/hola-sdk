@@ -14,7 +14,7 @@ from ._streams import _Transfer
 from ._transport import _Transport, _segment
 from ._workflows import _payment_url, _statement_pages, _wait_for_payment
 
-API_VERSION = "2026-12-31"
+API_VERSION = "2027-01-01"
 
 
 class _Resource:

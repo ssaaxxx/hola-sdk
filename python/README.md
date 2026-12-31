@@ -1,6 +1,6 @@
 # Hola Python SDK
 
-SDK 2.5.4 同步 2026-12-31 接口契约日期。开发者可在开发者中心单独提交商店页面，应用无需修改 SDK 调用或新增权限。
+SDK 2.5.5 同步 2027-01-01 接口契约日期。支持新版应用中心的玩家可查看成就解锁率、恢复云存档，并在内测时调试 SDK 和模拟内购。现有调用和权限保持不变。
 
 SDK 2.5.2 补充连连看同分排序说明。读取榜单时可用 `entry.get("elapsedMilliseconds")` 取得用时。旧站点可能返回空值。月榜用服务器计时，周榜和总榜用游戏内计时。
 
@@ -36,10 +36,10 @@ SDK 自 2.5.0 起支持 0.01 果果。金额单位仍为果果，原整数订单
 
 ## 安装与首次调用
 
-从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 2.5.4 时执行
+从 [GitHub Releases](https://github.com/ssaaxxx/hola-sdk/releases) 下载所需版本的 wheel，在下载目录安装。例如使用 2.5.5 时执行
 
 ```sh
-python -m pip install ./hola_sdk-2.5.4-py3-none-any.whl
+python -m pip install ./hola_sdk-2.5.5-py3-none-any.whl
 ```
 
 也可解压[最新正式版源码包](https://github.com/ssaaxxx/hola-sdk/releases/latest/download/hola-sdk.zip)，进入 `hola-sdk-release/python/`。使用主分支源码时进入 `hola-sdk-main/python/`。使用独立 Python 包时进入解压目录。在包含 `pyproject.toml` 的目录执行以下命令。
@@ -205,11 +205,17 @@ with HolaPlatform.connect() as platform:
 
 ### 应用内购买
 
-第三方应用须通过应用中心安装，并由当前 Hola Chat 账号启动。只有当前在架正式版的主进程可请求内购，内测版不支持内购。先开通开发者收款，在开发者中心提交商品并等待上架。站点和客户端支持内购时，默认的 `profile` 即可请求购买。应用无法通过这组接口读取余额或自行扣款。
+第三方应用须通过应用中心安装，并由当前 Hola Chat 账号启动。只有当前在架正式版的主进程可请求真实付款。先开通开发者收款，在开发者中心提交商品并等待上架。站点和客户端支持内购时，默认的 `profile` 即可请求购买。应用无法通过这组接口读取余额或自行扣款。
+
+**内测沙箱。** 从支持沙箱的 Windows 应用中心启动当前内测版，在入口进程使用内测应用编号连接。无需开通收款或上架商品。旧版内测客户端可能返回 `store_unavailable`。
+
+- 在内测构建中，将下例的 `star_train` 映射到 `sandbox_permanent`（永久，1 果果）或 `sandbox_consumable`（消耗品，0.01 果果）。可加后缀区分测试品，例如 `sandbox_permanent_blue`。编号总长不超过 40 个字符。
+- 在「内购沙箱」窗口选择模拟成功、取消或余额不足。取消和余额不足都不产生订单。成功后可按原编号查单、重复请求同一回执、恢复未消耗商品和测试核销。永久商品只能买一次，同一消耗操作重试仍返回原结果。用新编号重复核销会收到 `store_conflict`。
+- 测试订单不扣果果、不计入营业统计。每个站点、账号和内测应用在本机独立保存最多 1024 笔，重启后仍可查询。模拟订单号以 `facefeed` 开头，仅供识别。务必用内测应用编号隔离订单、存档和发货，禁止用测试回执发放正式权益。
 
 **开发者自购会实际扣款。** 在支持自购的站点，开发者确认购买自己应用的内购商品后，果果从个人钱包转入本人的收款账户，提现照常收费。请按正常订单核对回执并发货。消耗品交付后照常核销。自购保留订单和收付款流水，不计入商品销量、销售额、销售明细或经营统计。Windows 版 Hola Chat 从 0.4.56 起在付款前提示自购。旧版即使没有这条提示，确认后也会实际扣款。
 
-取得报价后展示名称、果果价格和类型。在用户点击购买时再提交同一份报价。永久商品为 `permanent`，消耗品为 `consumable`。以下示例使用上文连接的 `platform` 和示例商品编号 `star_train`，请换成自己的在售商品编号。
+取得报价后展示名称、果果价格和类型。在用户点击购买时再提交同一份报价。永久商品为 `permanent`，消耗品为 `consumable`。以下示例使用上文连接的 `platform` 和示例商品编号 `star_train`，请按渠道换成在售或测试商品编号。
 
 ```py
 from uuid import uuid4
